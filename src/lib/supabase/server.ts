@@ -1,14 +1,14 @@
 import { cookies } from "next/headers";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
-import { isSupabaseConfigured } from "./config";
+import { getSupabaseAnonKey, getSupabaseUrl, isSupabaseConfigured } from "./config";
 
 export async function createServerSupabaseClient() {
   if (!isSupabaseConfigured()) return null;
   const cookieStore = await cookies();
 
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    getSupabaseUrl(),
+    getSupabaseAnonKey(),
     {
       cookies: {
         getAll() {
