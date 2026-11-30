@@ -1,4 +1,19 @@
-import { PIN_CATEGORY_LABELS, type PinRecord } from "@/lib/domain/types";
+import { PIN_CATEGORY_LABELS, type PinRecord, type ReviewBundle } from "@/lib/domain/types";
+import { latestVersionOf } from "@/lib/utils/versions";
+
+/**
+ * Pre-filled notes for the NEXT upload: what was fixed on the current latest version.
+ */
+export function buildReleaseNotesForNextUpload(
+  bundle: Pick<ReviewBundle, "versions" | "frames" | "pins"> | null
+): string {
+  const latest = latestVersionOf(bundle);
+  if (!bundle || !latest) return "";
+  const latestFrameIds = new Set(
+    bundle.frames.filter((f) => f.version_id === latest.id).map((f) => f.id)
+  );
+  return buildAutoReleaseNotes(bundle.pins.filter((p) => latestFrameIds.has(p.frame_id)));
+}
 
 export function buildAutoReleaseNotes(previousPins: PinRecord[]): string {
   const resolved = previousPins

@@ -1,188 +1,133 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { ConnectionState } from "@/components/atoms/ConnectionBanner";
 import type { PresenceMember } from "@/components/atoms/PresenceAvatars";
-import type {
-  DesignFrameRecord,
-  DesignVersionRecord,
-  PinCommentRecord,
-  PinRecord,
-  ReviewActor,
-  ReviewBundle,
-} from "@/lib/domain/types";
+import type { ReviewActor } from "@/lib/domain/types";
 
+/** Broadcast events the server sends after a commit (see src/lib/supabase/broadcast.ts). */
+export const REVIEW_SIGNAL_EVENTS = [
+  "pin_created",
+  "pin_updated",
+  "pin_deleted",
+  "comment_created",
+  "comment_updated",
+  "version_created",
+  "version_approved",
+  "frames_updated",
+  "project_archived",
+] as const;
+
+/** A signal that local state may be stale. `resync` = reconnect, back online, or tab visible again. */
+export type ReviewSignal = (typeof REVIEW_SIGNAL_EVENTS)[number] | "resync";
+
+const DEBOUNCE_MS = 400;
+
+/**
+ * Subscribes to `review:${shareToken}` for Presence and change signals.
+ *
+ * Broadcast payloads are NEVER applied to state: the channel is public, so anyone holding the
+ * share token could send a forged event. Every event only triggers `onSignal`, and the page
+ * refetches the authoritative bundle from the API. A forged event can at most cause a refetch.
+ */
 export function useReviewRealtime(params: {
   shareToken: string | null;
   actor: ReviewActor | null;
-  setBundle: React.Dispatch<React.SetStateAction<ReviewBundle | null>>;
-  onNewVersion?: (label: string) => void;
+  onSignal: (signals: Set<ReviewSignal>) => void | Promise<void>;
 }) {
-  const { shareToken, actor, setBundle, onNewVersion } = params;
+  const { shareToken, actor, onSignal } = params;
   const [presenceMembers, setPresenceMembers] = useState<PresenceMember[]>([]);
   const [connectionState, setConnectionState] = useState<ConnectionState>("connected");
 
+  // Refs keep the subscription stable across renders (inline callbacks and fresh actor objects).
+  const onSignalRef = useRef(onSignal);
+  onSignalRef.current = onSignal;
+  const actorRef = useRef(actor);
+  actorRef.current = actor;
+
+  const pendingRef = useRef<Set<ReviewSignal>>(new Set());
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const presenceKey = actor ? actor.ownerId || actor.guestId || actor.name : null;
+
   useEffect(() => {
+    if (!shareToken || !presenceKey) return;
+
+    const schedule = (signal: ReviewSignal) => {
+      pendingRef.current.add(signal);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => {
+        const batch = pendingRef.current;
+        pendingRef.current = new Set();
+        void onSignalRef.current(batch);
+      }, DEBOUNCE_MS);
+    };
+
     const onOffline = () => setConnectionState("offline");
     const onOnline = () => {
       setConnectionState("restored");
       setTimeout(() => setConnectionState("connected"), 3000);
+      schedule("resync");
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") schedule("resync");
     };
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
-    return () => {
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
-    };
-  }, []);
+    document.addEventListener("visibilitychange", onVisible);
 
-  useEffect(() => {
-    if (!shareToken || !actor) return;
     const supabase = createBrowserSupabaseClient();
-    if (!supabase) return;
+    let removeChannel: (() => void) | null = null;
 
-    const channel = supabase.channel(`review:${shareToken}`, {
-      config: { presence: { key: actor.ownerId || actor.guestId || actor.name } },
-    });
+    if (supabase) {
+      const channel = supabase.channel(`review:${shareToken}`, {
+        config: { presence: { key: presenceKey } },
+      });
 
-    channel
-      .on("presence", { event: "sync" }, () => {
+      channel.on("presence", { event: "sync" }, () => {
         const state = channel.presenceState<{ actorName: string; role: "owner" | "client" }>();
         const list: PresenceMember[] = [];
         for (const [key, metas] of Object.entries(state)) {
           const first = metas[0];
-          if (first) {
-            list.push({ key, actorName: first.actorName, role: first.role });
-          }
+          if (first) list.push({ key, actorName: first.actorName, role: first.role });
         }
         setPresenceMembers(list);
-      })
-      .on("broadcast", { event: "pin_created" }, ({ payload }) => {
-        const pin = payload?.pin as PinRecord | undefined;
-        if (!pin) return;
-        setBundle((prev) => {
-          if (!prev) return prev;
-          if (prev.pins.some((p) => p.id === pin.id)) return prev;
-          return { ...prev, pins: [...prev.pins, pin] };
-        });
-      })
-      .on("broadcast", { event: "pin_updated" }, ({ payload }) => {
-        const pin = payload?.pin as PinRecord | undefined;
-        if (!pin) return;
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                pins: prev.pins.map((p) => (p.id === pin.id ? pin : p)),
-              }
-            : prev
-        );
-      })
-      .on("broadcast", { event: "pin_deleted" }, ({ payload }) => {
-        const pinId = payload?.pinId as string | undefined;
-        if (!pinId) return;
-        setBundle((prev) =>
-          prev ? { ...prev, pins: prev.pins.filter((p) => p.id !== pinId) } : prev
-        );
-      })
-      .on("broadcast", { event: "comment_created" }, ({ payload }) => {
-        const comment = payload?.comment as PinCommentRecord | undefined;
-        if (!comment) return;
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                pins: prev.pins.map((p) =>
-                  p.id === comment.pin_id && !p.comments.some((c) => c.id === comment.id)
-                    ? { ...p, comments: [...p.comments, comment] }
-                    : p
-                ),
-              }
-            : prev
-        );
-      })
-      .on("broadcast", { event: "comment_updated" }, ({ payload }) => {
-        const comment = payload?.comment as PinCommentRecord | undefined;
-        if (!comment) return;
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                pins: prev.pins.map((p) =>
-                  p.id === comment.pin_id
-                    ? {
-                        ...p,
-                        comments: p.comments.map((c) => (c.id === comment.id ? comment : c)),
-                      }
-                    : p
-                ),
-              }
-            : prev
-        );
-      })
-      .on("broadcast", { event: "version_created" }, ({ payload }) => {
-        const ver = payload?.version as DesignVersionRecord | undefined;
-        if (!ver) return;
-        onNewVersion?.(ver.label);
-      })
-      .on("broadcast", { event: "version_approved" }, ({ payload }) => {
-        const ver = payload?.version as DesignVersionRecord | undefined;
-        if (!ver) return;
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                versions: prev.versions.map((v) => (v.id === ver.id ? ver : v)),
-              }
-            : prev
-        );
-      })
-      .on("broadcast", { event: "frames_updated" }, ({ payload }) => {
-        const frames = payload?.frames as DesignFrameRecord[] | undefined;
-        if (!frames) return;
-        const map = new Map(frames.map((f) => [f.id, f]));
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                frames: prev.frames.map((f) =>
-                  map.has(f.id) ? { ...f, ...map.get(f.id)! } : f
-                ),
-              }
-            : prev
-        );
-      })
-      .on("broadcast", { event: "project_archived" }, ({ payload }) => {
-        const archived = Boolean(payload?.archived);
-        setBundle((prev) =>
-          prev
-            ? {
-                ...prev,
-                project: {
-                  ...prev.project,
-                  archived_at: archived ? new Date().toISOString() : null,
-                },
-              }
-            : prev
-        );
-      })
-      .subscribe(async (status) => {
+      });
+
+      for (const event of REVIEW_SIGNAL_EVENTS) {
+        channel.on("broadcast", { event }, () => schedule(event));
+      }
+
+      let subscribedOnce = false;
+      channel.subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           setConnectionState("connected");
-          await channel.track({
-            actorName: actor.name,
-            role: actor.role,
-          });
+          // Events sent while we were disconnected are lost: resync after every reconnect.
+          if (subscribedOnce) schedule("resync");
+          subscribedOnce = true;
+          const current = actorRef.current;
+          if (current) {
+            await channel.track({ actorName: current.name, role: current.role });
+          }
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           setConnectionState("reconnecting");
         }
       });
 
+      removeChannel = () => {
+        void supabase.removeChannel(channel);
+      };
+    }
+
     return () => {
-      void supabase.removeChannel(channel);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      removeChannel?.();
     };
-  }, [shareToken, actor, setBundle, onNewVersion]);
+  }, [shareToken, presenceKey]);
 
   return { presenceMembers, connectionState };
 }

@@ -1,3 +1,4 @@
+import { confirmNameMatches } from "@/lib/utils/names";
 import type {
   ActorRole,
   ApprovalSource,
@@ -90,7 +91,7 @@ export function assertCanApproveVersion(ctx: ApproveVersionContext): void {
       400
     );
   }
-  if (ctx.confirmName.trim().toLowerCase() !== ctx.actorName.trim().toLowerCase()) {
+  if (!confirmNameMatches(ctx.confirmName, ctx.actorName)) {
     throw new PolicyError(
       "CONFIRM_NAME_MISMATCH",
       `Nama konfirmasi harus sesuai dengan "${ctx.actorName}".`,

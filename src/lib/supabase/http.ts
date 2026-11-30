@@ -12,8 +12,9 @@ export function handleApiError(err: unknown) {
       { status: err.status }
     );
   }
-  const message = err instanceof Error ? err.message : "Terjadi kesalahan server.";
-  return NextResponse.json({ error: message }, { status: 500 });
+  // Never echo raw database/library errors to the browser; log them server-side instead.
+  console.error("[api] unexpected error", err);
+  return NextResponse.json({ error: "Terjadi kesalahan server. Coba lagi." }, { status: 500 });
 }
 
 export async function requireOwnerProject(projectId: string): Promise<
@@ -43,18 +44,35 @@ export async function requireOwnerProject(projectId: string): Promise<
   return { owner, project: project as ProjectRecord };
 }
 
+/**
+ * Removes every Storage object of a project: the files referenced by frames AND anything else
+ * under `projects/{projectId}/versions/*` (e.g. images from an upload that was abandoned before
+ * it was finalized), so deleted projects never keep using the free-tier quota.
+ */
 export async function deleteProjectStoragePrefix(projectId: string): Promise<void> {
   const admin = createAdminSupabaseClient();
+  const bucket = admin.storage.from("design-assets");
+
   const { data: frames } = await admin
     .from("design_frames")
     .select("image_path")
     .eq("project_id", projectId);
+  const paths = new Set((frames ?? []).map((f) => f.image_path as string).filter(Boolean));
 
-  const paths = (frames ?? []).map((f) => f.image_path as string).filter(Boolean);
-  if (paths.length === 0) return;
+  const versionsRoot = `projects/${projectId}/versions`;
+  const { data: versionFolders } = await bucket.list(versionsRoot, { limit: 1000 });
+  for (const folder of versionFolders ?? []) {
+    if (folder.id) continue; // a file directly under versions/ (not expected); folders have id null
+    const prefix = `${versionsRoot}/${folder.name}`;
+    const { data: files } = await bucket.list(prefix, { limit: 1000 });
+    for (const file of files ?? []) {
+      if (file.id) paths.add(`${prefix}/${file.name}`);
+    }
+  }
 
-  const { error } = await admin.storage.from("design-assets").remove(paths);
-  if (error) {
-    throw new Error(`Gagal menghapus file Storage: ${error.message}`);
+  const all = [...paths];
+  for (let i = 0; i < all.length; i += 500) {
+    const { error } = await bucket.remove(all.slice(i, i + 500));
+    if (error) throw new Error(`Gagal menghapus file Storage: ${error.message}`);
   }
 }

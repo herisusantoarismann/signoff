@@ -15,10 +15,18 @@ import type {
   ReviewBundle,
 } from "@/lib/domain/types";
 
+/**
+ * Client IP for rate limiting. Prefers headers the hosting platform sets itself
+ * (`x-vercel-forwarded-for`, `x-real-ip`) over `x-forwarded-for`, whose first entry
+ * a client can forge when no trusted proxy rewrites it.
+ */
 export function getRequestIp(req: NextRequest): string {
+  const platform =
+    req.headers.get("x-vercel-forwarded-for") || req.headers.get("x-real-ip");
+  if (platform) return platform.split(",")[0]?.trim() || "unknown";
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return req.headers.get("x-real-ip") || "unknown";
+  return "unknown";
 }
 
 export async function getAuthenticatedOwner(): Promise<{
