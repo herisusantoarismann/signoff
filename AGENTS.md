@@ -2,7 +2,7 @@
 
 **SignOff** (*"Visual Review & Revision Control Built for Clean Client Sign-Off"*) is a web-first, collaborative visual design review, pinning, and client approval platform built for freelancers, designers, developers, and agencies.
 
-> **Current Status:** Planning & Documentation Foundation (MVP code will be scaffolded inside `C:\Project\signoff`).
+> **Current Status:** MVP implemented (Next.js 15 + Supabase). Migrations live in `supabase/migrations/` and must be applied in order (`001`, `002`, …).
 > Read the relevant doc(s) in `docs/` before implementing or modifying features.
 > All code lives in `C:\Project\signoff`. The folder `C:\Project\pinpoint` is empty and not used.
 
@@ -17,7 +17,7 @@
 
 ---
 
-## Standard Commands (Once App is Scaffolded)
+## Standard Commands
 ```powershell
 npm run dev          # Start Next.js dev server (http://localhost:3000)
 npx tsc --noEmit     # TypeScript strict typecheck
@@ -30,7 +30,7 @@ npm run build        # Production Next.js build verification
 
 ## Hard Architectural Invariants (DO NOT VIOLATE)
 1. **Server-Only Secrets:** NEVER import `src/lib/supabase/admin.ts` or expose `SUPABASE_SERVICE_ROLE_KEY` or `GUEST_SESSION_SECRET` in Client Components or `NEXT_PUBLIC_*` variables.
-2. **No Wide-Open Anonymous RLS:** NEVER allow unauthenticated/anonymous direct `INSERT`, `UPDATE`, or `DELETE` on Supabase tables. All `/r/[token]` guest mutations MUST go through Next.js API Route Handlers validated by `getReviewActor()` using the signed `HttpOnly` guest cookie (`signoff_guest_<projectId>`). Live updates reach guests ONLY through server-sent Realtime Broadcast on `review:${shareToken}`, never `postgres_changes`.
+2. **No Wide-Open Anonymous RLS:** NEVER allow unauthenticated/anonymous direct `INSERT`, `UPDATE`, or `DELETE` on Supabase tables. All `/r/[token]` guest mutations MUST go through Next.js API Route Handlers validated by `getReviewActor()` using the signed `HttpOnly` guest cookie (`signoff_guest_<projectId>`). Live updates reach guests ONLY through server-sent Realtime Broadcast on `review:${shareToken}`, never `postgres_changes`. Broadcast payloads are NEVER applied to client state: an event only triggers a refetch from the API (the channel is public and can be spoofed). Owner RLS policies are SELECT-only; all writes go through API routes.
 3. **Normalized Coordinates Only:** NEVER store raw pixel `(x, y)` coordinates in the database. Always convert pointer/box positions to clamped `[0.0, 1.0]` normalized coordinates (`x_norm`, `y_norm`, `w_norm`, `h_norm`) via `src/lib/canvas/coordinates.ts`.
 4. **Centralized Policy Guard:** All pin creation/version mutations MUST pass through `assertCanCreatePin()` (`src/lib/future/revision-policy.ts`), which enforces the `approved` version lock in MVP and serves as the extension point for Phase 2 revision quotas & Change Orders.
 5. **Clean Version Canvas Rule:** When uploading `v2`, `v2` starts with a clean canvas (`v1` pins stay on `v1`). Previous version pins are viewed via the `"Intip Pin v1"` ghost overlay toggle, never duplicated into `v2`.

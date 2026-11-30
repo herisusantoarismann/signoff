@@ -37,7 +37,8 @@ Consistent across Canvas Markers, Sidebar Badges, and Filters:
 ## 3a. Sign-Off & Workflow UI
 - **Approval Dialog:** Modal with the version label, a name field (must match the reviewer's display name), and a checkbox with *"Saya menyetujui desain {label} sebagai versi final."* The confirm button stays disabled until both are valid. After approval, show an emerald "Approved by {name} • {date}" banner on that version.
 - **Auto Release Notes:** In the upload modal, pre-fill notes with a "Yang sudah diperbaiki" bullet list from the previous version's resolved pins, fully editable.
-- **New Feedback Badge:** Rose pill on the dashboard project card (`3 baru`), cleared when the project opens.
+- **New Feedback Badge:** Ink pill with paper text on the dashboard project card (`3 baru`), cleared when the project opens. Not rose: rose is reserved for Open pins.
+- **Errors & destructive actions:** Ink, never a status colour. See `docs/BRANDING.md` §4.
 - **Review Deadline Banner:** Neutral info banner at the top of `/r/[token]`; turns amber within 24 hours of the deadline and reads *"Tenggat review sudah lewat"* afterwards (never blocks).
 - **Share via WhatsApp:** Secondary button next to "Copy Link" in the share panel; a toggle controls whether the passcode is included in the message.
 

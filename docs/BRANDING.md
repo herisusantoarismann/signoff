@@ -60,6 +60,13 @@ The brand is **ink on paper**. Colour is reserved for pin status, so a colour in
 
 - The `Approve Versi Ini` button is `ink` with `paper` text. It turns `signal-resolved` only *after* approval, as a state, not as a brand colour.
 - Never use a status colour for marketing accents, illustrations or the logo.
+- **Errors and destructive actions are ink, not red.** Rose means "this pin is open", so it never marks an error or a delete:
+  - Error messages use the `InlineError` atom (`src/components/atoms/InlineError.tsx`): ink text on paper, a thin ink border, an alert icon.
+  - Destructive buttons are ink outline (filled ink on hover) with a trash icon and an explicit label ("Hapus permanen"). The final confirm in a dialog is solid ink. The safety comes from the confirm step and wording, not from colour.
+  - Version states other than `approved` (`In Review`, `Revisi`) are neutral badges.
+
+## 4a. Voice
+UI copy always addresses the user as **"kamu"**, never "Anda" or "lo".
 
 ---
 

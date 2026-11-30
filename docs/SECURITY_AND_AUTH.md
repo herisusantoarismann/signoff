@@ -14,7 +14,9 @@ To avoid insecure wide-open anonymous Postgres RLS writes, guest writes are medi
    - Server checks if `projects.passcode_hash` is set and whether a valid signed guest cookie already exists for this `projectId`.
    - If not verified, client sees a clean Join Gate: **Display Name** (+ **4-Digit Passcode** if enabled).
 2. Client submits `POST /api/review/[token]/join`.
-   - **Rate limit first:** Server counts failed rows in `join_attempts` for this `project_id` + `ip_hash` in the last 15 minutes. At 5 or more it returns `429 Too Many Requests` without checking the passcode. Every attempt (success or failure) is recorded. A 4-digit passcode has only 10,000 combinations, so this limit is mandatory.
+   - **Rate limit first (atomic):** For a passcode project the server first **inserts** the attempt as failed, then counts failed rows in the last 15 minutes. Because every request inserts before it counts, a burst of parallel requests cannot all see "0 fails". Limits: more than 5 fails per `project_id` + `ip_hash`, or more than 50 fails per project across all IPs (distributed guessing), returns `429` without checking the passcode. A correct passcode flips its own row to `success = true`. A 4-digit passcode has only 10,000 combinations, so this limit is mandatory.
+   - The client IP comes from platform-set headers (`x-vercel-forwarded-for`, `x-real-ip`) before `x-forwarded-for`, which a client can forge when no trusted proxy rewrites it.
+   - **Re-join keeps identity:** If the request carries a valid guest cookie for this project and share token, the new cookie keeps the same `guestId` (only the name changes), so "Ganti nama" never orphans the guest's drafts or comments.
    - Server validates the guest display name: trimmed, 1–40 characters, otherwise `400`.
    - Server validates `passcode` (if configured) using `crypto.scryptSync` + `crypto.timingSafeEqual`.
    - Server signs an **HMAC-SHA256 JWT** via `jose` containing `{ projectId, shareToken, guestId, guestName, role: 'client' }` (`guestId` = random UUID generated at join, used as `pins.author_session_id` for draft ownership) with 7-day expiry (`GUEST_SESSION_SECRET`).
@@ -28,7 +30,7 @@ To avoid insecure wide-open anonymous Postgres RLS writes, guest writes are medi
 
 ## 3. Row-Level Security (RLS) Rules
 - RLS is **enabled on every table** (`projects`, `profiles`, `design_versions`, `design_frames`, `pins`, `pin_comments`, `project_activity`, `join_attempts`).
-- **Authenticated Owner Policies:** `auth.uid() = owner_id` (via join to `projects` for child tables) grants full read/write to their own projects.
+- **Authenticated Owner Policies are READ-ONLY** (`supabase/migrations/002_owner_read_only_rls.sql`): `auth.uid() = owner_id` (via `project_id` for child tables, and the `projects/{projectId}/` prefix in Storage) grants `SELECT` only. Every write, by owner or client, goes through the Next.js API with the service-role client. Otherwise an owner could use their own JWT to forge the sign-off record (e.g. mark a version `approval_method = 'client_link'`, create pins as a client, edit a client's comment, or replace an approved image).
 - **Anonymous / Client Direct Access:** Blocked from direct `INSERT/UPDATE/DELETE` via anon key. All guest reads/writes go through Next.js Server Route Handlers using the server-only Supabase admin client (`SUPABASE_SERVICE_ROLE_KEY`) **after** passing `getReviewActor()` + `assertCanCreatePin()`.
 - **Storage (`design-assets`):** Private bucket. Only the owner uploads objects under `projects/{projectId}/...`, and clients receive short-lived signed URLs returned by `GET /api/review/[token]`.
 - **Child-table policies:** `design_frames`, `pins` and `pin_comments` carry a denormalized `project_id`, so owner policies check `project_id IN (SELECT id FROM projects WHERE owner_id = auth.uid())` without multi-level joins. `join_attempts` has RLS enabled and no policies (admin client only).
@@ -38,6 +40,14 @@ To avoid insecure wide-open anonymous Postgres RLS writes, guest writes are medi
 - Route Handlers broadcast sanitized events on channel `review:${shareToken}` with the server-only admin client, **after** the database write commits.
 - The channel is public at the Realtime level, but its topic is the unguessable `share_token`, which already grants review access. Payloads contain only data that `GET /api/review/[token]` would return (never `passcode_hash` or `owner_id`).
 - Clients only listen and track Presence. They never mutate data through Realtime. Rotating `share_token` invalidates the channel.
+- Because a public channel also accepts broadcasts *from* anyone holding the token, clients treat every event as a "refetch" signal and never trust its payload (see `ARCHITECTURE.md` §5).
+
+### Abuse Limits
+- Comment bodies (first comment, reply, edit) are trimmed and limited to 2,000 characters.
+- `clientMeta` keeps only `viewport` (≤ 40 chars) and `userAgentShort` (≤ 80 chars); other keys are dropped.
+- A guest may create at most 20 pins + comments per minute (`429` after that). Owners are not limited.
+- Unexpected server errors return a generic message; details are logged server-side only.
+- Approve and record-approval update with `WHERE status = 'in_review'`, so a double click or a race cannot approve twice.
 
 ---
 
