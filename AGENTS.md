@@ -46,6 +46,8 @@ Read these files in `docs/` depending on the task you are working on:
 
 | Task Focus | Read First |
 |---|---|
+| Coding conventions, formatting, API template & test DoD | [docs/CODING_RULES.md](docs/CODING_RULES.md) |
+| Architecture Decision Records (why key constraints exist) | [docs/adr/README.md](docs/adr/README.md) |
 | Product scope, MVP features, personas, non-goals | [docs/PRD.md](docs/PRD.md) |
 | System topology, routes, API contracts, Realtime, math | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Postgres tables, Storage paths, Phase 2–4 schema hooks | [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) |
