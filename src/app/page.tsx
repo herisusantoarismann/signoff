@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { getAuthenticatedOwner } from "@/lib/security/actor";
+import { LandingAuthLink } from "@/components/atoms/LandingAuthLink";
+import { buildLandingJsonLd, buildPublicPageMetadata } from "@/lib/seo";
+
+export const dynamic = "force-static";
+
+export const metadata = buildPublicPageMetadata({
+  path: "/",
+});
 
 /* Landing (S01). One idea, told the way the logo tells it: pin → komentar → ACC.
    Ink on paper; colour appears only as real pin status. All content is the fictional
@@ -26,22 +33,31 @@ const STATUS_DOT = {
 
 const STATUS_LABEL = { open: "Open", in_progress: "Dikerjakan", resolved: "Selesai" };
 
-export default async function LandingPage() {
-  const owner = await getAuthenticatedOwner().catch(() => null);
+export default function LandingPage() {
+  const jsonLd = buildLandingJsonLd();
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F3F3EF] text-[#141414]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <header className="flex items-center justify-between gap-2 border-b border-[#DFDFD8] bg-[#F3F3EF] px-4 py-3 sm:px-8">
         <Link href="/" className="flex min-h-[44px] shrink-0 items-center" aria-label="SignOff, beranda">
-          <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-6 w-auto sm:h-7" />
+          <img
+            src="/brand/signoff-lockup-light.svg"
+            alt="SignOff"
+            width={157}
+            height={40}
+            className="h-6 w-auto sm:h-7"
+          />
         </Link>
         <nav className="flex items-center gap-1.5 sm:gap-2" aria-label="Utama">
-          <Link
-            href={owner ? "/dashboard" : "/login"}
+          <LandingAuthLink
+            guestLabel="Masuk"
+            authedLabel="Dashboard"
             className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded px-3 text-sm font-semibold text-[#52524E] hover:text-[#141414]"
-          >
-            {owner ? "Dashboard" : "Masuk"}
-          </Link>
+          />
           <Link
             href="/demo"
             className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded bg-[#141414] px-4 text-sm font-semibold text-[#F3F3EF] hover:bg-neutral-800"
@@ -74,12 +90,11 @@ export default async function LandingPage() {
               >
                 Coba demo, tanpa daftar
               </Link>
-              <Link
-                href={owner ? "/dashboard" : "/login"}
+              <LandingAuthLink
+                guestLabel="Buat akun desainer"
+                authedLabel="Buka dashboard"
                 className="inline-flex min-h-[48px] items-center rounded border border-[#141414] px-6 text-sm font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
-              >
-                {owner ? "Buka dashboard" : "Buat akun desainer"}
-              </Link>
+              />
             </div>
           </div>
 
@@ -90,7 +105,11 @@ export default async function LandingPage() {
                 <img
                   src="/demo/kopikita-v2-hero.svg"
                   alt="Desain landing page KopiKita versi 2 dengan pin revisi"
-                  className="block w-full"
+                  width={1280}
+                  height={800}
+                  fetchPriority="high"
+                  decoding="async"
+                  className="block h-auto w-full"
                 />
                 <span
                   aria-hidden="true"
@@ -257,12 +276,11 @@ export default async function LandingPage() {
               >
                 Coba demo, tanpa daftar
               </Link>
-              <Link
-                href={owner ? "/dashboard" : "/login"}
+              <LandingAuthLink
+                guestLabel="Buat akun desainer"
+                authedLabel="Buka dashboard"
                 className="inline-flex min-h-[48px] items-center rounded border border-[#F3F3EF] px-6 text-sm font-semibold text-[#F3F3EF] hover:bg-[#F3F3EF] hover:text-[#141414]"
-              >
-                {owner ? "Buka dashboard" : "Buat akun desainer"}
-              </Link>
+              />
             </div>
           </div>
         </section>
@@ -270,7 +288,13 @@ export default async function LandingPage() {
 
       <footer className="border-t border-[#DFDFD8] bg-[#F3F3EF] px-4 py-6 text-sm text-[#52524E] sm:px-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-5 w-auto" />
+          <img
+            src="/brand/signoff-lockup-light.svg"
+            alt="SignOff"
+            width={157}
+            height={40}
+            className="h-5 w-auto"
+          />
           <span>Contoh di halaman ini memakai proyek fiktif KopiKita, sama seperti demo.</span>
         </div>
       </footer>

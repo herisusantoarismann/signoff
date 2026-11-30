@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -12,16 +13,35 @@ import {
   Upload,
 } from "lucide-react";
 import { DesignCanvas, type CanvasTool, type PendingPinInput } from "@/components/organisms/DesignCanvas";
-import { BeforeAfterSlider } from "@/components/organisms/BeforeAfterSlider";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
-import { ApprovalDialog } from "@/components/molecules/ApprovalDialog";
 import { SignOffSeal } from "@/components/molecules/SignOffSeal";
-import { RecordApprovalDialog } from "@/components/molecules/RecordApprovalDialog";
-import { CopyWaSummaryModal } from "@/components/molecules/CopyWaSummaryModal";
 import { PresenceAvatars, type PresenceMember } from "@/components/atoms/PresenceAvatars";
 import { ConnectionBanner, type ConnectionState } from "@/components/atoms/ConnectionBanner";
-import { ShortcutHelpModal } from "@/components/molecules/ShortcutHelpModal";
-import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
+
+const BeforeAfterSlider = dynamic(
+  () => import("@/components/organisms/BeforeAfterSlider").then((m) => m.BeforeAfterSlider),
+  { ssr: false }
+);
+const ApprovalDialog = dynamic(
+  () => import("@/components/molecules/ApprovalDialog").then((m) => m.ApprovalDialog),
+  { ssr: false }
+);
+const RecordApprovalDialog = dynamic(
+  () => import("@/components/molecules/RecordApprovalDialog").then((m) => m.RecordApprovalDialog),
+  { ssr: false }
+);
+const CopyWaSummaryModal = dynamic(
+  () => import("@/components/molecules/CopyWaSummaryModal").then((m) => m.CopyWaSummaryModal),
+  { ssr: false }
+);
+const ShortcutHelpModal = dynamic(
+  () => import("@/components/molecules/ShortcutHelpModal").then((m) => m.ShortcutHelpModal),
+  { ssr: false }
+);
+const ConfirmDialog = dynamic(
+  () => import("@/components/molecules/ConfirmDialog").then((m) => m.ConfirmDialog),
+  { ssr: false }
+);
 import { useToast } from "@/components/providers/ToastProvider";
 import { buildAutoReleaseNotes } from "@/lib/utils/release-notes";
 import { formatDeadlineDate, getDeadlineState } from "@/lib/utils/dates";
@@ -649,26 +669,30 @@ export function ReviewWorkspace({
         />
       </div>
 
-      {/* Overlays */}
-      <BeforeAfterSlider
-        open={showCompare}
-        versions={sortedVersions}
-        frames={bundle.frames}
-        initialFrameTitle={activeFrame?.title}
-        onClose={() => setShowCompare(false)}
-      />
+      {/* Overlays (mounted & fetched on demand to keep workspace JS lean) */}
+      {showCompare && (
+        <BeforeAfterSlider
+          open={showCompare}
+          versions={sortedVersions}
+          frames={bundle.frames}
+          initialFrameTitle={activeFrame?.title}
+          onClose={() => setShowCompare(false)}
+        />
+      )}
 
-      <CopyWaSummaryModal
-        open={showWaModal}
-        projectTitle={bundle.project.title}
-        versionLabel={activeVersion?.label ?? "v1"}
-        pins={versionPins}
-        frames={versionFrames}
-        onClose={() => setShowWaModal(false)}
-        onCopied={() => showToast({ message: "Ringkasan disalin ke clipboard.", tone: "success" })}
-      />
+      {showWaModal && (
+        <CopyWaSummaryModal
+          open={showWaModal}
+          projectTitle={bundle.project.title}
+          versionLabel={activeVersion?.label ?? "v1"}
+          pins={versionPins}
+          frames={versionFrames}
+          onClose={() => setShowWaModal(false)}
+          onCopied={() => showToast({ message: "Ringkasan disalin ke clipboard.", tone: "success" })}
+        />
+      )}
 
-      {activeVersion && onApproveVersion && (
+      {showApproveModal && activeVersion && onApproveVersion && (
         <ApprovalDialog
           open={showApproveModal}
           versionLabel={activeVersion.label}
@@ -700,7 +724,7 @@ export function ReviewWorkspace({
         />
       )}
 
-      {activeVersion && onRecordApproval && (
+      {showRecordAccModal && activeVersion && onRecordApproval && (
         <RecordApprovalDialog
           open={showRecordAccModal}
           defaultClientName={bundle.project.client_name}
@@ -719,32 +743,36 @@ export function ReviewWorkspace({
         />
       )}
 
-      <ConfirmDialog
-        open={Boolean(deletePinConfirmId)}
-        title="Hapus pin ini?"
-        description="Pin beserta seluruh komentar di dalamnya akan dihapus permanen dan dicatat di timeline."
-        confirmLabel="Hapus pin"
-        destructive
-        busy={busyAction}
-        onCancel={() => setDeletePinConfirmId(null)}
-        onConfirm={async () => {
-          if (!deletePinConfirmId) return;
-          setBusyAction(true);
-          try {
-            await onDeletePin(deletePinConfirmId);
-            setDeletePinConfirmId(null);
-            showToast({ message: "Pin dihapus.", tone: "info" });
-          } finally {
-            setBusyAction(false);
-          }
-        }}
-      />
+      {deletePinConfirmId && (
+        <ConfirmDialog
+          open={Boolean(deletePinConfirmId)}
+          title="Hapus pin ini?"
+          description="Pin beserta seluruh komentar di dalamnya akan dihapus permanen dan dicatat di timeline."
+          confirmLabel="Hapus pin"
+          destructive
+          busy={busyAction}
+          onCancel={() => setDeletePinConfirmId(null)}
+          onConfirm={async () => {
+            if (!deletePinConfirmId) return;
+            setBusyAction(true);
+            try {
+              await onDeletePin(deletePinConfirmId);
+              setDeletePinConfirmId(null);
+              showToast({ message: "Pin dihapus.", tone: "info" });
+            } finally {
+              setBusyAction(false);
+            }
+          }}
+        />
+      )}
 
-      <ShortcutHelpModal
-        open={showShortcuts}
-        isOwner={isOwner}
-        onClose={() => setShowShortcuts(false)}
-      />
+      {showShortcuts && (
+        <ShortcutHelpModal
+          open={showShortcuts}
+          isOwner={isOwner}
+          onClose={() => setShowShortcuts(false)}
+        />
+      )}
     </div>
   );
 }

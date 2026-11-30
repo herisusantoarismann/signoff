@@ -2,13 +2,27 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Archive, ArchiveRestore, Settings, Trash2, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
-import { SharePanel } from "@/components/molecules/SharePanel";
-import { VersionUploadModal } from "@/components/molecules/VersionUploadModal";
-import { DeleteProjectDialog } from "@/components/molecules/DeleteProjectDialog";
-import { SessionExpiredModal } from "@/components/molecules/SessionExpiredModal";
+
+const SharePanel = dynamic(
+  () => import("@/components/molecules/SharePanel").then((m) => m.SharePanel),
+  { ssr: false }
+);
+const VersionUploadModal = dynamic(
+  () => import("@/components/molecules/VersionUploadModal").then((m) => m.VersionUploadModal),
+  { ssr: false }
+);
+const DeleteProjectDialog = dynamic(
+  () => import("@/components/molecules/DeleteProjectDialog").then((m) => m.DeleteProjectDialog),
+  { ssr: false }
+);
+const SessionExpiredModal = dynamic(
+  () => import("@/components/molecules/SessionExpiredModal").then((m) => m.SessionExpiredModal),
+  { ssr: false }
+);
 import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
 import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
@@ -691,24 +705,28 @@ function OwnerWorkspaceInner() {
         initialPinId={initialPinId}
       />
 
-      <VersionUploadModal
-        open={uploadOpen}
-        nextVersionNumber={(latestVersion?.version_number ?? 0) + 1}
-        initialNotes={autoReleaseNotes}
-        onSubmitUpload={handleUploadVersion}
-        onClose={() => setUploadOpen(false)}
-      />
+      {uploadOpen && (
+        <VersionUploadModal
+          open={uploadOpen}
+          nextVersionNumber={(latestVersion?.version_number ?? 0) + 1}
+          initialNotes={autoReleaseNotes}
+          onSubmitUpload={handleUploadVersion}
+          onClose={() => setUploadOpen(false)}
+        />
+      )}
 
-      <SharePanel
-        open={shareOpen}
-        projectTitle={bundle.project.title}
-        versionLabel={latestVersion?.label ?? "v1"}
-        shareToken={bundle.project.share_token}
-        hasPasscode={bundle.project.has_passcode}
-        onUpdatePasscode={handleUpdatePasscode}
-        onRotateToken={handleRotateToken}
-        onClose={() => setShareOpen(false)}
-      />
+      {shareOpen && (
+        <SharePanel
+          open={shareOpen}
+          projectTitle={bundle.project.title}
+          versionLabel={latestVersion?.label ?? "v1"}
+          shareToken={bundle.project.share_token}
+          hasPasscode={bundle.project.has_passcode}
+          onUpdatePasscode={handleUpdatePasscode}
+          onRotateToken={handleRotateToken}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {/* O07 Project Settings Modal */}
       {settingsOpen && (
@@ -864,19 +882,23 @@ function OwnerWorkspaceInner() {
         </div>
       )}
 
-      <DeleteProjectDialog
-        open={deleteOpen}
-        projectTitle={bundle.project.title}
-        busy={busyDelete}
-        onArchiveInstead={() => handleToggleArchive(true)}
-        onConfirmDelete={handleConfirmDelete}
-        onClose={() => setDeleteOpen(false)}
-      />
+      {deleteOpen && (
+        <DeleteProjectDialog
+          open={deleteOpen}
+          projectTitle={bundle.project.title}
+          busy={busyDelete}
+          onArchiveInstead={() => handleToggleArchive(true)}
+          onConfirmDelete={handleConfirmDelete}
+          onClose={() => setDeleteOpen(false)}
+        />
+      )}
 
-      <SessionExpiredModal
-        open={sessionExpired}
-        nextPath={`/projects/${projectId}`}
-      />
+      {sessionExpired && (
+        <SessionExpiredModal
+          open={sessionExpired}
+          nextPath={`/projects/${projectId}`}
+        />
+      )}
     </>
   );
 }

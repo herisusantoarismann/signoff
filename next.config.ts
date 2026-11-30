@@ -2,6 +2,7 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   // Explicitly scope output file tracing to this app folder so parent lockfiles don't trigger root-inference warnings.
   outputFileTracingRoot: path.resolve(
     typeof __dirname !== "undefined" ? __dirname : process.cwd()
@@ -11,6 +12,18 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   images: {
     unoptimized: true,
+  },
+  async headers() {
+    const assetCache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=86400, stale-while-revalidate=604800",
+      },
+    ];
+    return [
+      { source: "/brand/:path*", headers: assetCache },
+      { source: "/demo/:path*", headers: assetCache },
+    ];
   },
   env: {
     NEXT_PUBLIC_SUPABASE_URL:
