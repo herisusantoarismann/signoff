@@ -5,17 +5,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { sanitizeNextPath } from "@/lib/security/redirect";
+import { InlineError } from "@/components/atoms/InlineError";
 
 function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/dashboard";
+  const safeNextPath = sanitizeNextPath(searchParams.get("next"));
+  const authErrorParam = searchParams.get("error");
 
   const [tab, setTab] = useState<"login" | "signup" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    authErrorParam === "link_expired"
+      ? "Link verifikasi atau reset password sudah kedaluwarsa. Silakan minta link baru."
+      : null
+  );
   const [info, setInfo] = useState<string | null>(null);
   const [magicSentTo, setMagicSentTo] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
@@ -27,10 +34,10 @@ function LoginFormInner() {
     const supabase = createBrowserSupabaseClient();
     supabase?.auth.getUser().then(({ data }) => {
       if (data.user) {
-        router.replace(nextPath.startsWith("/") ? nextPath : "/dashboard");
+        router.replace(safeNextPath);
       }
     });
-  }, [configured, router, nextPath]);
+  }, [configured, router, safeNextPath]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -79,7 +86,7 @@ function LoginFormInner() {
           setError("Email atau password tidak sesuai.");
           return;
         }
-        router.push(nextPath.startsWith("/") ? nextPath : "/dashboard");
+        router.push(safeNextPath);
         router.refresh();
       }
     } finally {
@@ -103,7 +110,7 @@ function LoginFormInner() {
     try {
       const { error: otpErr } = await supabase.auth.signInWithOtp({
         email: trimmedEmail,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}` },
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}` },
       });
       if (otpErr) {
         setError(otpErr.message);
@@ -215,20 +222,19 @@ function LoginFormInner() {
           )}
 
           {error && (
-            <p className="mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#F43F5E]">
-              {error}
-            </p>
+            <InlineError className="mt-3">{error}</InlineError>
           )}
           {info && (
-            <p className="mt-3 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <p role="status" className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]">
               {info}
             </p>
           )}
 
           <form onSubmit={handlePasswordAuth} className="mt-4 space-y-3">
             <div>
-              <label className="block text-xs font-semibold">Email</label>
+              <label htmlFor="login-email" className="block text-xs font-semibold">Email</label>
               <input
+                id="login-email"
                 type="email"
                 autoComplete="email"
                 value={email}
@@ -238,10 +244,11 @@ function LoginFormInner() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold">
-                Password {tab === "signup" && <span className="font-normal text-[#787872]">(min 6 karakter)</span>}
+              <label htmlFor="login-password" className="block text-xs font-semibold">
+                Password {tab === "signup" && <span className="font-normal text-[#52524E]">(min 6 karakter)</span>}
               </label>
               <input
+                id="login-password"
                 type="password"
                 autoComplete={tab === "signup" ? "new-password" : "current-password"}
                 value={password}
@@ -280,7 +287,7 @@ function LoginFormInner() {
               Lupa password?
             </button>
             <Link href="/demo" className="font-semibold hover:underline">
-              Coba /demo →
+              Coba demo interaktif
             </Link>
           </div>
         </>
@@ -291,12 +298,13 @@ function LoginFormInner() {
             Masukkan email untuk menerima link pengaturan ulang password.
           </p>
           {info && (
-            <p className="mt-3 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <p role="status" className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]">
               {info}
             </p>
           )}
           <form onSubmit={handleForgot} className="mt-4 space-y-3">
             <input
+              aria-label="Email untuk reset password"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

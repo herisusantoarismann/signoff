@@ -1,10 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Trash2, UploadCloud } from "lucide-react";
+import { InlineError } from "@/components/atoms/InlineError";
+import type { VersionUploadInput } from "@/lib/upload/upload-client";
+import {
+  ALLOWED_UPLOAD_MIME,
+  MAX_FRAMES_PER_VERSION,
+  MAX_FRAME_BYTES,
+} from "@/lib/upload/design-upload";
 
-const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const MAX_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_TYPES = new Set(Object.keys(ALLOWED_UPLOAD_MIME));
+const MAX_BYTES = MAX_FRAME_BYTES;
 
 interface QueuedFrame {
   id: string;
@@ -19,7 +26,7 @@ interface VersionUploadModalProps {
   open: boolean;
   nextVersionNumber: number;
   initialNotes: string;
-  onSubmitUpload: (formData: FormData) => Promise<void>;
+  onSubmitUpload: (input: VersionUploadInput) => Promise<void>;
   onClose: () => void;
 }
 
@@ -45,6 +52,16 @@ export function VersionUploadModal({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const framesRef = useRef<QueuedFrame[]>([]);
+  framesRef.current = frames;
+
+  // Revoke any remaining blob preview URLs when the modal unmounts.
+  useEffect(() => {
+    return () => {
+      framesRef.current.forEach((f) => URL.revokeObjectURL(f.previewUrl));
+    };
+  }, []);
+
   useEffect(() => {
     if (open) {
       setNotes(initialNotes);
@@ -53,9 +70,10 @@ export function VersionUploadModal({
     }
   }, [open, initialNotes]);
 
-  async function addFiles(fileList: FileList | File[]) {
+  const addFiles = useCallback(async (fileList: FileList | File[]) => {
     const nextWarnings: string[] = [];
     const added: QueuedFrame[] = [];
+    const currentCount = framesRef.current.length;
 
     for (const file of Array.from(fileList)) {
       if (!ACCEPTED_TYPES.has(file.type)) {
@@ -66,9 +84,13 @@ export function VersionUploadModal({
         nextWarnings.push(`"${file.name}" melebihi batas 10 MB.`);
         continue;
       }
+      if (currentCount + added.length >= MAX_FRAMES_PER_VERSION) {
+        nextWarnings.push(`Maksimal ${MAX_FRAMES_PER_VERSION} frame per versi. "${file.name}" tidak ditambahkan.`);
+        continue;
+      }
       const previewUrl = URL.createObjectURL(file);
       const dims = await readImageDimensions(previewUrl);
-      const baseTitle = file.name.replace(/\.[^.]+$/, "") || `Frame ${frames.length + added.length + 1}`;
+      const baseTitle = file.name.replace(/\.[^.]+$/, "") || `Frame ${currentCount + added.length + 1}`;
       added.push({
         id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         file,
@@ -83,7 +105,10 @@ export function VersionUploadModal({
     if (added.length > 0) {
       setFrames((prev) => [...prev, ...added]);
     }
-  }
+  }, []);
+
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
 
   useEffect(() => {
     if (!open) return;
@@ -101,11 +126,20 @@ export function VersionUploadModal({
         setWarnings(["Clipboard tidak berisi gambar (hanya mendukung screenshot/gambar)."]);
         return;
       }
-      void addFiles(pastedImages);
+      void addFilesRef.current(pastedImages);
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !uploading) {
+        onClose();
+      }
     }
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  });
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, uploading, onClose]);
 
   if (!open) return null;
 
@@ -126,15 +160,15 @@ export function VersionUploadModal({
     setError(null);
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.set("notes", notes.trim());
-      for (const fr of frames) {
-        fd.append("files", fr.file);
-        fd.append("titles", fr.title.trim() || "Frame");
-        fd.append("widths", String(fr.width));
-        fd.append("heights", String(fr.height));
-      }
-      await onSubmitUpload(fd);
+      await onSubmitUpload({
+        notes: notes.trim(),
+        frames: frames.map((fr) => ({
+          file: fr.file,
+          title: fr.title.trim() || "Frame",
+          width: fr.width,
+          height: fr.height,
+        })),
+      });
       frames.forEach((f) => URL.revokeObjectURL(f.previewUrl));
       setFrames([]);
       onClose();
@@ -261,7 +295,7 @@ export function VersionUploadModal({
                       URL.revokeObjectURL(fr.previewUrl);
                       setFrames((prev) => prev.filter((item) => item.id !== fr.id));
                     }}
-                    className="rounded p-1 text-[#F43F5E]"
+                    className="rounded p-1 text-[#141414] hover:bg-[#141414]/5"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -283,9 +317,7 @@ export function VersionUploadModal({
         </div>
 
         {error && (
-          <p className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#F43F5E]">
-            {error}
-          </p>
+          <InlineError className="mt-2">{error}</InlineError>
         )}
 
         <div className="mt-4 flex justify-end gap-2">

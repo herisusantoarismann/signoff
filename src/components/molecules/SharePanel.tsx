@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy, RefreshCw } from "lucide-react";
+import { Check, Copy, RefreshCw, X } from "lucide-react";
 import { buildWhatsAppShareUrl } from "@/lib/utils/wa-summary";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 
@@ -59,10 +59,22 @@ export function SharePanel({
           onClick={(e) => e.stopPropagation()}
           className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
         >
-          <h2 className="text-base font-bold">Bagikan link review ke klien</h2>
-          <p className="mt-1 text-xs text-[#52524E]">
-            Klien cukup buka link di browser HP atau laptop tanpa perlu daftar akun.
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold">Bagikan link review ke klien</h2>
+              <p className="mt-1 text-xs text-[#52524E]">
+                Klien cukup buka link di browser HP atau laptop tanpa perlu daftar akun.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup panel bagikan"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-[#52524E] hover:bg-[#F3F3EF] hover:text-[#141414]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <input
@@ -98,7 +110,7 @@ export function SharePanel({
                       setBusy(false);
                     }
                   }}
-                  className="text-[#F43F5E] underline"
+                  className="font-semibold text-[#141414] underline"
                 >
                   Matikan
                 </button>
@@ -162,7 +174,7 @@ export function SharePanel({
             <button
               type="button"
               onClick={() => setConfirmRotate(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-rose-300 px-3 text-xs font-semibold text-[#F43F5E] hover:bg-rose-50"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[#141414] px-3 text-xs font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Buat link baru
             </button>

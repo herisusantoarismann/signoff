@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Plus, Search, Trash2 } from "lucide-react";
 import { OwnerHeader } from "@/components/organisms/OwnerHeader";
 import { StatusBadge } from "@/components/atoms/StatusBadge";
+import { InlineError } from "@/components/atoms/InlineError";
 import { CreateProjectModal } from "@/components/molecules/CreateProjectModal";
 import { DeleteProjectDialog } from "@/components/molecules/DeleteProjectDialog";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -36,6 +37,9 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [accountLabel, setAccountLabel] = useState("Akun");
   const [tab, setTab] = useState<"active" | "archived">("active");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "new_feedback" | "in_review" | "changes_requested" | "approved"
+  >("all");
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DashboardProject | null>(null);
@@ -116,9 +120,31 @@ export default function DashboardPage() {
     }
   }
 
+  const activeProjects = projects.filter((p) => !p.archived_at);
+  const filterCounts = {
+    all: activeProjects.length,
+    new_feedback: activeProjects.filter((p) => p.new_feedback_count > 0).length,
+    in_review: activeProjects.filter((p) => p.latest_version?.status === "in_review").length,
+    changes_requested: activeProjects.filter(
+      (p) => p.latest_version?.status === "changes_requested"
+    ).length,
+    approved: activeProjects.filter((p) => p.latest_version?.status === "approved").length,
+  };
+
   const filtered = projects.filter((p) => {
     const inTab = tab === "archived" ? Boolean(p.archived_at) : !p.archived_at;
     if (!inTab) return false;
+    if (tab === "active") {
+      if (statusFilter === "new_feedback" && p.new_feedback_count <= 0) return false;
+      if (statusFilter === "in_review" && p.latest_version?.status !== "in_review") return false;
+      if (
+        statusFilter === "changes_requested" &&
+        p.latest_version?.status !== "changes_requested"
+      ) {
+        return false;
+      }
+      if (statusFilter === "approved" && p.latest_version?.status !== "approved") return false;
+    }
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -126,6 +152,18 @@ export default function DashboardPage() {
       (p.client_name ?? "").toLowerCase().includes(q)
     );
   });
+
+  const activeFilterPills: {
+    key: "all" | "new_feedback" | "in_review" | "changes_requested" | "approved";
+    label: string;
+    count: number;
+  }[] = [
+    { key: "all", label: "Semua", count: filterCounts.all },
+    { key: "new_feedback", label: "Feedback baru", count: filterCounts.new_feedback },
+    { key: "in_review", label: "Sedang review", count: filterCounts.in_review },
+    { key: "changes_requested", label: "Perlu revisi", count: filterCounts.changes_requested },
+    { key: "approved", label: "Sudah ACC", count: filterCounts.approved },
+  ];
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F3F3EF] text-[#141414]">
@@ -163,7 +201,10 @@ export default function DashboardPage() {
             </button>
             <button
               type="button"
-              onClick={() => setTab("archived")}
+              onClick={() => {
+                setTab("archived");
+                setStatusFilter("all");
+              }}
               className={`min-h-[36px] rounded px-3.5 text-xs font-semibold border ${
                 tab === "archived"
                   ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
@@ -185,6 +226,35 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {tab === "active" && activeProjects.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Filter status proyek">
+            {activeFilterPills.map((pill) => {
+              const selected = statusFilter === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.key)}
+                  className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+                    selected
+                      ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
+                      : "border-[#DFDFD8] bg-white text-[#52524E] hover:border-[#141414] hover:text-[#141414]"
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={`font-mono-data text-[10px] ${
+                      selected ? "text-[#C9C9C0]" : "text-[#787872]"
+                    }`}
+                  >
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="mt-5 space-y-2.5">
           {loading ? (
             [1, 2, 3].map((i) => (
@@ -194,8 +264,8 @@ export default function DashboardPage() {
               />
             ))
           ) : error ? (
-            <div className="rounded-lg border border-rose-200 bg-white p-6 text-center">
-              <p className="text-sm text-[#F43F5E]">{error}</p>
+            <div className="rounded-lg border border-[#C9C9C0] bg-white p-6 text-center">
+              <InlineError className="justify-center text-sm">{error}</InlineError>
               <button
                 type="button"
                 onClick={loadData}
@@ -206,17 +276,22 @@ export default function DashboardPage() {
             </div>
           ) : filtered.length === 0 ? (
             <div className="rounded-lg border border-[#DFDFD8] bg-white p-8 text-center">
-              {search.trim() ? (
+              {search.trim() || statusFilter !== "all" ? (
                 <>
                   <p className="text-sm text-[#52524E]">
-                    Tidak ada proyek untuk &ldquo;{search}&rdquo;.
+                    {search.trim()
+                      ? `Tidak ada proyek untuk "${search}".`
+                      : "Tidak ada proyek di filter status ini."}
                   </p>
                   <button
                     type="button"
-                    onClick={() => setSearch("")}
+                    onClick={() => {
+                      setSearch("");
+                      setStatusFilter("all");
+                    }}
                     className="mt-3 rounded border border-[#C9C9C0] px-3.5 py-2 text-xs font-semibold"
                   >
-                    Bersihkan pencarian
+                    Reset filter
                   </button>
                 </>
               ) : tab === "archived" ? (
@@ -263,7 +338,7 @@ export default function DashboardPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <strong className="truncate text-base font-bold">{p.title}</strong>
                       {p.new_feedback_count > 0 && !p.archived_at && (
-                        <span className="rounded-full bg-[#F43F5E] px-2 py-0.5 text-[11px] font-bold text-white">
+                        <span className="rounded-full bg-[#141414] px-2 py-0.5 text-[11px] font-bold text-[#F3F3EF]">
                           {badgeCount} baru
                         </span>
                       )}
@@ -313,7 +388,7 @@ export default function DashboardPage() {
                       type="button"
                       onClick={() => setDeleteTarget(p)}
                       aria-label="Hapus permanen"
-                      className="inline-flex min-h-[38px] items-center rounded border border-rose-300 px-2.5 text-xs font-semibold text-[#F43F5E] hover:bg-rose-50"
+                      className="inline-flex min-h-[38px] items-center rounded border border-[#141414] px-2.5 text-xs font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useState } from "react";
-import { X } from "lucide-react";
+import { AlertCircle, Check, X } from "lucide-react";
 
 export interface ToastItem {
   id: string;
@@ -44,22 +44,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-20 left-4 right-4 z-50 flex flex-col items-end gap-2 md:bottom-5 md:left-auto md:right-5"
+        className="pointer-events-none fixed bottom-32 left-4 right-4 z-50 flex flex-col items-end gap-2 md:bottom-5 md:left-auto md:right-5"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             className="pointer-events-auto flex max-w-sm items-center gap-3 rounded border border-neutral-800 bg-[#141414] px-3.5 py-2.5 text-sm text-[#F3F3EF] shadow-lg"
           >
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                t.tone === "error"
-                  ? "bg-[#F43F5E]"
-                  : t.tone === "success"
-                  ? "bg-[#10B981]"
-                  : "bg-[#F3F3EF]"
-              }`}
-            />
+            {t.tone === "error" ? (
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : t.tone === "success" ? (
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#F3F3EF]" aria-hidden="true" />
+            )}
             <span className="flex-1">{t.message}</span>
             {t.actionLabel && t.onAction && (
               <button

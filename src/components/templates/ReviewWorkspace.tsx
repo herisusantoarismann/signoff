@@ -2,11 +2,20 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Columns2, MessageSquare, Share2, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Columns2,
+  MessageSquare,
+  MoreHorizontal,
+  Share2,
+  Upload,
+} from "lucide-react";
 import { DesignCanvas, type CanvasTool, type PendingPinInput } from "@/components/organisms/DesignCanvas";
 import { BeforeAfterSlider } from "@/components/organisms/BeforeAfterSlider";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
 import { ApprovalDialog } from "@/components/molecules/ApprovalDialog";
+import { SignOffSeal } from "@/components/molecules/SignOffSeal";
 import { RecordApprovalDialog } from "@/components/molecules/RecordApprovalDialog";
 import { CopyWaSummaryModal } from "@/components/molecules/CopyWaSummaryModal";
 import { PresenceAvatars, type PresenceMember } from "@/components/atoms/PresenceAvatars";
@@ -15,7 +24,7 @@ import { ShortcutHelpModal } from "@/components/molecules/ShortcutHelpModal";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { useToast } from "@/components/providers/ToastProvider";
 import { buildAutoReleaseNotes } from "@/lib/utils/release-notes";
-import { formatDeadlineDate, formatIndonesianDateTime, getDeadlineState } from "@/lib/utils/dates";
+import { formatDeadlineDate, getDeadlineState } from "@/lib/utils/dates";
 import type {
   ApprovalSource,
   PinRecord,
@@ -31,7 +40,11 @@ interface ReviewWorkspaceProps {
   latestBroadcastVersionLabel?: string | null;
   onDismissNewVersionBanner?: () => void;
   onCreatePin: (frameId: string, input: PendingPinInput) => Promise<PinRecord | void>;
-  onSubmitDrafts?: () => Promise<{ submittedCount: number; byVersion?: Record<string, number> } | void>;
+  onSubmitDrafts?: () => Promise<{
+    submittedCount: number;
+    byVersion?: Record<string, number>;
+    skippedByVersion?: Record<string, number>;
+  } | void>;
   onChangePinStatus: (pinId: string, status: PinStatus) => Promise<void>;
   onDeletePin: (pinId: string) => Promise<void>;
   onAddReply: (pinId: string, body: string) => Promise<void>;
@@ -115,6 +128,7 @@ export function ReviewWorkspace({
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [deletePinConfirmId, setDeletePinConfirmId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
 
   // Previous version matching frame for "Intip Pin v1"
   const previousVersion = activeVersion
@@ -204,6 +218,31 @@ export function ReviewWorkspace({
     setMobileSheetOpen(true);
   }
 
+  const secondaryActions: {
+    key: string;
+    label: string;
+    icon: React.ReactNode;
+    onClick: () => void;
+  }[] = [
+    ...(sortedVersions.length >= 2
+      ? [{ key: "compare", label: "Bandingkan", icon: <Columns2 className="h-3.5 w-3.5" />, onClick: () => setShowCompare(true) }]
+      : []),
+    { key: "wa", label: "Copy WA", icon: <MessageSquare className="h-3.5 w-3.5" />, onClick: () => setShowWaModal(true) },
+    ...(isOwner && onOpenShareModal
+      ? [{ key: "share", label: "Bagikan", icon: <Share2 className="h-3.5 w-3.5" />, onClick: onOpenShareModal }]
+      : []),
+    ...(isOwner && !isOlderVersion && !isArchived && activeVersion?.status === "in_review" && onRecordApproval
+      ? [{ key: "record", label: "Catat ACC", icon: <CheckCircle2 className="h-3.5 w-3.5" />, onClick: () => setShowRecordAccModal(true) }]
+      : []),
+  ];
+
+  /** Link the client can open: the review room (or the demo when running the sandbox). */
+  function reviewUrlFor(shareToken: string): string {
+    if (typeof window === "undefined") return "";
+    const { origin, pathname } = window.location;
+    return pathname.startsWith("/demo") ? `${origin}/demo` : `${origin}/r/${shareToken}`;
+  }
+
   async function handleCopyPinLink(pin: PinRecord) {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -223,7 +262,16 @@ export function ReviewWorkspace({
     try {
       const res = await onSubmitDrafts();
       const count = res && "submittedCount" in res ? res.submittedCount : draftCount;
-      showToast({ message: `${count} feedback berhasil dikirim.`, tone: "success" });
+      const skipped = Object.entries((res && res.skippedByVersion) || {});
+      if (skipped.length > 0) {
+        const detail = skipped.map(([label, n]) => `${n} di ${label}`).join(", ");
+        showToast({
+          message: `${count} feedback terkirim. ${detail} tidak bisa dikirim karena versinya sudah di-ACC. Salin teksnya lalu taruh ulang di versi terbaru.`,
+          tone: "error",
+        });
+      } else {
+        showToast({ message: `${count} feedback berhasil dikirim.`, tone: "success" });
+      }
     } finally {
       setBusyAction(false);
     }
@@ -240,7 +288,7 @@ export function ReviewWorkspace({
           <Link
             href={mode === "owner" ? "/dashboard" : "/"}
             aria-label="Kembali"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded p-1 hover:bg-slate-800"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded p-1 hover:bg-slate-800 sm:min-h-[36px] sm:min-w-0"
           >
             {mode === "owner" && <ArrowLeft className="h-4 w-4 text-slate-300" />}
             <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-5 w-5" />
@@ -256,14 +304,18 @@ export function ReviewWorkspace({
                 key={v.id}
                 type="button"
                 onClick={() => setActiveVersionId(v.id)}
-                className={`font-mono-data rounded px-2 py-1 text-xs font-semibold ${
+                aria-pressed={v.id === activeVersion?.id}
+                aria-label={v.status === "approved" ? `${v.label}, sudah ACC` : v.label}
+                className={`font-mono-data inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded px-2.5 text-xs font-semibold sm:min-h-[30px] sm:min-w-0 ${
                   v.id === activeVersion?.id
                     ? "bg-[#F3F3EF] text-[#141414]"
                     : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
                 }`}
               >
                 {v.label}
-                {v.status === "approved" ? " ✓" : ""}
+                {v.status === "approved" && (
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                )}
               </button>
             ))}
           </div>
@@ -272,78 +324,91 @@ export function ReviewWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {sortedVersions.length >= 2 && (
-            <button
-              type="button"
-              onClick={() => setShowCompare(true)}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
-            >
-              <Columns2 className="h-3.5 w-3.5" />
-              <span>Bandingkan</span>
-            </button>
+          {/* Secondary actions: inline on tablet/desktop, behind "⋯" on phones */}
+          <div className="hidden items-center gap-1.5 sm:flex">
+            {secondaryActions.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                onClick={a.onClick}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
+              >
+                {a.icon}
+                <span>{a.label}</span>
+              </button>
+            ))}
+          </div>
+          {secondaryActions.length > 0 && (
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                aria-label="Aksi lainnya"
+                aria-expanded={moreActionsOpen}
+                onClick={() => setMoreActionsOpen((v) => !v)}
+                className="inline-flex h-11 w-11 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+              {moreActionsOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-12 z-50 w-56 overflow-hidden rounded-lg border border-slate-700 bg-[#1E293B] py-1 shadow-2xl"
+                >
+                  {secondaryActions.map((a) => (
+                    <button
+                      key={a.key}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreActionsOpen(false);
+                        a.onClick();
+                      }}
+                      className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm font-semibold text-slate-100 hover:bg-slate-700"
+                    >
+                      {a.icon}
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => setShowWaModal(true)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>Copy WA</span>
-          </button>
 
           {isOwner ? (
             <>
-              {onOpenShareModal && (
-                <button
-                  type="button"
-                  onClick={onOpenShareModal}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Bagikan</span>
-                </button>
-              )}
               {onOpenUploadModal && !isArchived && (
                 <button
                   type="button"
                   onClick={onOpenUploadModal}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded bg-[#F3F3EF] px-3 text-xs font-bold text-[#141414] hover:bg-white"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-[#F3F3EF] px-3 text-xs font-bold text-[#141414] hover:bg-white sm:min-h-[34px]"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>Upload versi baru</span>
                 </button>
               )}
-              {!isOlderVersion &&
-                !isArchived &&
-                activeVersion?.status === "in_review" &&
-                onRecordApproval && (
-                  <button
-                    type="button"
-                    onClick={() => setShowRecordAccModal(true)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-600 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-400"
-                  >
-                    Catat ACC
-                  </button>
-                )}
             </>
           ) : (
             !isOlderVersion &&
             !isArchived &&
-            activeVersion && (
+            activeVersion &&
+            (activeVersion.status === "approved" ? (
+              // A state, not an action: the seal below carries the record.
+              <span className="inline-flex min-h-[34px] items-center gap-1.5 px-1 text-xs font-semibold text-slate-200">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#10B981]" />
+                Sudah ACC
+              </span>
+            ) : (
+              // Phones get this action in the bottom bar (thumb reach); see peekAction below.
               <button
                 type="button"
                 disabled={activeVersion.status !== "in_review"}
                 onClick={() => setShowApproveModal(true)}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded px-3 text-xs font-bold transition ${
-                  activeVersion.status === "approved"
-                    ? "bg-[#10B981] text-white"
-                    : "border border-slate-600 bg-[#141414] text-[#F3F3EF] hover:bg-neutral-800"
-                }`}
+                className="hidden min-h-[36px] items-center gap-1.5 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414] transition hover:bg-white disabled:opacity-40 md:inline-flex"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {activeVersion.status === "approved" ? "Sudah ACC" : "Approve Versi Ini"}
+                <CheckCircle2 className="h-4 w-4" />
+                Approve {activeVersion.label}
               </button>
-            )
+            ))
           )}
         </div>
       </header>
@@ -402,36 +467,18 @@ export function ReviewWorkspace({
       )}
 
       {activeVersion?.status === "approved" && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs ${
-            activeVersion.approval_method === "owner_recorded"
-              ? "bg-[#F3F3EF] text-[#141414]"
-              : "bg-emerald-950/90 text-emerald-100 border-b border-emerald-800"
-          }`}
-        >
-          <span>
-            {activeVersion.approval_method === "owner_recorded" ? (
-              <>
-                <strong>Dicatat oleh desainer:</strong> {activeVersion.approval_statement}{" "}
-                {activeVersion.approval_note && `(${activeVersion.approval_note})`}
-              </>
-            ) : (
-              <>
-                <strong>
-                  Disetujui oleh {activeVersion.approved_by_name}
-                </strong>{" "}
-                ·{" "}
-                <span className="font-mono-data">
-                  {activeVersion.approved_at ? formatIndonesianDateTime(activeVersion.approved_at) : ""}
-                </span>{" "}
-                — &ldquo;{activeVersion.approval_statement}&rdquo;
-              </>
-            )}
-          </span>
-          <span className="opacity-80">
-            Ada perubahan lanjutan? {isOwner ? "Upload versi baru." : `Hubungi desainer untuk v${(latestVersion?.version_number ?? 1) + 1}.`}
-          </span>
-        </div>
+        <SignOffSeal
+          version={activeVersion}
+          projectTitle={bundle.project.title}
+          reviewUrl={reviewUrlFor(bundle.project.share_token)}
+          nextStepHint={
+            isOwner
+              ? "Ada perubahan lanjutan? Upload versi baru."
+              : `Ada perubahan lanjutan? Hubungi desainer untuk v${(latestVersion?.version_number ?? 1) + 1}.`
+          }
+          onCopied={() => showToast({ message: "Bukti ACC disalin. Tempel di WhatsApp.", tone: "success" })}
+          onCopyFailed={() => showToast({ message: "Gagal menyalin. Coba lagi.", tone: "error" })}
+        />
       )}
 
       {isOlderVersion && activeVersion?.status !== "approved" && latestVersion && (
@@ -583,6 +630,22 @@ export function ReviewWorkspace({
           onSubmitDrafts={handleSubmitDraftsClick}
           mobileSheetOpen={mobileSheetOpen}
           onToggleMobileSheet={() => setMobileSheetOpen((v) => !v)}
+          peekAction={
+            !isOwner &&
+            onApproveVersion &&
+            !isOlderVersion &&
+            !isArchived &&
+            activeVersion?.status === "in_review" ? (
+              <button
+                type="button"
+                onClick={() => setShowApproveModal(true)}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded bg-[#141414] px-4 text-sm font-bold text-[#F3F3EF]"
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                Approve {activeVersion.label}
+              </button>
+            ) : null
+          }
         />
       </div>
 
@@ -611,6 +674,10 @@ export function ReviewWorkspace({
           versionLabel={activeVersion.label}
           actorName={bundle.actor.name}
           unsentDraftCount={draftCount}
+          frameCount={versionFrames.length}
+          openPinCount={
+            versionPins.filter((p) => p.submitted_at !== null && p.status === "open").length
+          }
           busy={busyAction}
           onClose={() => setShowApproveModal(false)}
           onSendDraftsFirst={

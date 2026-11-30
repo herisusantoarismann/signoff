@@ -1,6 +1,7 @@
 import {
   assertCanApproveVersion,
   assertCanCreatePin,
+  buildApprovalStatement,
 } from "@/lib/future/revision-policy";
 import type {
   DesignFrameRecord,
@@ -580,9 +581,13 @@ export function demoApproveVersion(
         ? {
             ...v,
             status: "approved",
-            approved_by_name: cleanName,
+            // Same as the server: the recorded name is the session's name, not the typed one.
+            approved_by_name: bundle.actor.name,
             approved_at: now,
-            approval_statement: `Disetujui secara resmi oleh ${cleanName} pada ${now} (Demo)`,
+            approval_statement: buildApprovalStatement({
+              versionLabel: targetVersion.label,
+              actorName: bundle.actor.name,
+            }),
             approval_method: "client_link",
             approval_source: null,
             approval_note: null,

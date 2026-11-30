@@ -87,7 +87,7 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
             <button
               type="button"
               onClick={handleSignOut}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#F43F5E] hover:bg-rose-50"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#141414] hover:bg-[#F3F3EF]"
             >
               <LogOut className="h-4 w-4" />
               Keluar

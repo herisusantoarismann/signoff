@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Trash2 } from "lucide-react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -54,12 +55,9 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className={`min-h-[40px] rounded px-4 text-sm font-semibold text-white disabled:opacity-50 ${
-              destructive
-                ? "bg-[#F43F5E] hover:bg-rose-600"
-                : "bg-[#141414] hover:bg-neutral-800"
-            }`}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded bg-[#141414] px-4 text-sm font-semibold text-[#F3F3EF] hover:bg-neutral-800 disabled:opacity-50"
           >
+            {destructive && !busy && <Trash2 className="h-4 w-4" aria-hidden="true" />}
             {busy ? "Memproses..." : confirmLabel}
           </button>
         </div>

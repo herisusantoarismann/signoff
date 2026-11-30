@@ -128,7 +128,7 @@ function DemoWorkspaceInner() {
     if (!bundle) return;
     const updated = demoApproveVersion(bundle, versionId, confirmName);
     setBundle(updated);
-    showToast({ message: "Versi demo resmi di-ACC dan dikunci!", tone: "success" });
+    // The success toast comes from ReviewWorkspace; a second one here duplicated it.
   }
 
   function handleResetDemo() {
@@ -140,9 +140,9 @@ function DemoWorkspaceInner() {
   const demoBanner = (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 sm:px-4">
       <div className="flex flex-wrap items-center gap-2.5">
-        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono-data text-[11px] font-bold text-[#10B981]">
-          <Sparkles className="h-3 w-3" />
-          DEMO INTERAKTIF
+        <span className="inline-flex items-center gap-1 rounded border border-slate-600 px-2 py-0.5 text-[11px] font-bold text-slate-100">
+          <Sparkles className="h-3 w-3" aria-hidden="true" />
+          Demo interaktif
         </span>
         <span className="hidden text-slate-400 md:inline">
           Coba buka di 2 tab browser untuk melihat sinkronisasi lokal langsung.

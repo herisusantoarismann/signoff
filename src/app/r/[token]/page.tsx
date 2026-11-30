@@ -1,12 +1,14 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Lock, ShieldCheck, Sparkles, UserCheck, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
+import { InlineError } from "@/components/atoms/InlineError";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
+import { latestVersionOf } from "@/lib/utils/versions";
 import { formatDeadlineDate } from "@/lib/utils/dates";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type {
@@ -116,37 +118,47 @@ function ClientReviewInner() {
     return () => clearInterval(t);
   }, [rateLimitSeconds]);
 
-  // 50-minute signed URL refresh timer while active (preserves local draft UI)
+  const bundleRef = useRef<ReviewBundle | null>(null);
+  bundleRef.current = bundle;
+
+  /** Refetch the authoritative review state (also refreshes 1-hour signed image URLs). */
+  const refreshBundle = useCallback(async (): Promise<ReviewBundle | null> => {
+    const res = await fetch(`/api/review/${token}`);
+    if (res.status === 404) {
+      setBundle(null);
+      setInvalidLink(true);
+      return null;
+    }
+    if (!res.ok) return null;
+    const fresh = await res.json();
+    if (!fresh.joined) {
+      // Session no longer valid (e.g. link rotated): back to the join gate.
+      setBundle(null);
+      setGateProject(fresh.project as GateProjectInfo);
+      return null;
+    }
+    setBundle(fresh as ReviewBundle);
+    return fresh as ReviewBundle;
+  }, [token]);
+
+  // Safety net for signed URLs (1-hour TTL) on tabs that stay open and visible.
   useEffect(() => {
     if (!hasBundle) return;
-    const timer = setInterval(async () => {
-      const res = await fetch(`/api/review/${token}`);
-      if (!res.ok) return;
-      const fresh = await res.json();
-      if (!fresh.joined) return;
-      const freshBundle = fresh as ReviewBundle;
-      setBundle((prev) => {
-        if (!prev) return freshBundle;
-        const freshFrameUrls = new Map(
-          freshBundle.frames.map((f) => [f.id, f.signed_url])
-        );
-        return {
-          ...freshBundle,
-          frames: freshBundle.frames.map((f) => ({
-            ...f,
-            signed_url: freshFrameUrls.get(f.id) ?? f.signed_url,
-          })),
-        };
-      });
-    }, 50 * 60 * 1000);
+    const timer = setInterval(() => void refreshBundle(), 50 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [hasBundle, token]);
+  }, [hasBundle, refreshBundle]);
 
   const { presenceMembers, connectionState } = useReviewRealtime({
     shareToken: bundle?.project.share_token ?? null,
     actor: bundle?.actor ?? null,
-    setBundle,
-    onNewVersion: (label) => setLatestBroadcastLabel(label),
+    onSignal: async (signals) => {
+      const before = latestVersionOf(bundleRef.current);
+      const fresh = await refreshBundle();
+      const after = latestVersionOf(fresh);
+      if (signals.has("version_created") && after && after.id !== before?.id) {
+        setLatestBroadcastLabel(after.label);
+      }
+    },
   });
 
   function dismissCoachMark() {
@@ -161,7 +173,7 @@ function ClientReviewInner() {
   async function handleJoinSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!guestName.trim()) {
-      setJoinError("Nama Anda wajib diisi.");
+      setJoinError("Nama kamu wajib diisi.");
       return;
     }
     setJoining(true);
@@ -251,18 +263,13 @@ function ClientReviewInner() {
       });
       throw new Error(data.error || "Submit gagal.");
     }
-    const nowIso = new Date().toISOString();
-    setBundle((prev) =>
-      prev
-        ? {
-            ...prev,
-            pins: prev.pins.map((p) =>
-              p.submitted_at === null ? { ...p, submitted_at: nowIso } : p
-            ),
-          }
-        : prev
-    );
-    return data as { submittedCount: number; byVersion?: Record<string, number> };
+    // Refetch instead of marking every draft sent: drafts on a locked version are skipped.
+    await refreshBundle();
+    return data as {
+      submittedCount: number;
+      byVersion?: Record<string, number>;
+      skippedByVersion?: Record<string, number>;
+    };
   }
 
   async function handleChangePinStatus(pinId: string, status: PinStatus) {
@@ -400,7 +407,7 @@ function ClientReviewInner() {
     const res = await fetch(`/api/review/${token}/versions/${versionId}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmName, accepted: true }),
+      body: JSON.stringify({ confirmName, agreed: true }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -445,7 +452,7 @@ function ClientReviewInner() {
           <h1 className="mt-5 text-xl font-bold">Link ini sudah tidak aktif</h1>
           <p className="mt-2 text-sm leading-relaxed text-[#52524E]">
             Link review mungkin sudah diperbarui oleh desainer atau proyek telah dihapus.
-            Silakan minta link terbaru dari desainer Anda via WhatsApp.
+            Minta link terbaru dari desainer kamu lewat WhatsApp.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <Link
@@ -478,8 +485,8 @@ function ClientReviewInner() {
 
           <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-[#52524E]">
             {gateProject.studio_name
-              ? `${gateProject.studio_name} mengundang Anda untuk review:`
-              : "Anda diundang untuk mereview desain:"}
+              ? `${gateProject.studio_name} mengundang kamu untuk review:`
+              : "Kamu diundang untuk mereview desain:"}
           </p>
           <h1 className="mt-1 text-xl font-bold">{gateProject.title}</h1>
 
@@ -491,14 +498,14 @@ function ClientReviewInner() {
 
           {gateProject.archived_at && (
             <div className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Proyek ini sedang diarsip (hanya baca). Anda tetap dapat melihat desain dan riwayat ACC.
+              Proyek ini sedang diarsip (hanya baca). Kamu tetap bisa melihat desain dan riwayat ACC.
             </div>
           )}
 
           <form onSubmit={handleJoinSubmit} className="mt-5 space-y-4">
             <div>
               <label htmlFor="guest-name" className="block text-xs font-semibold">
-                Nama Anda (ditampilkan di pin & persetujuan ACC)
+                Nama kamu (ditampilkan di pin & persetujuan ACC)
               </label>
               <input
                 id="guest-name"
@@ -533,14 +540,14 @@ function ClientReviewInner() {
             )}
 
             {joinError && (
-              <div className="rounded border border-rose-300 bg-rose-50 px-3 py-2.5 text-xs font-medium text-[#F43F5E]">
+              <InlineError>
                 <p>{joinError}</p>
                 {rateLimitSeconds > 0 && (
                   <p className="font-mono-data mt-1 text-[11px] font-bold">
                     Coba lagi dalam {mins}:{String(secs).padStart(2, "0")}
                   </p>
                 )}
-              </div>
+              </InlineError>
             )}
 
             <button
@@ -553,7 +560,7 @@ function ClientReviewInner() {
           </form>
 
           <p className="mt-4 flex items-center gap-1.5 text-[11px] text-[#52524E]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#141414]" aria-hidden="true" />
             Tanpa daftar akun, langsung beri tanda dan catatan di desain.
           </p>
         </div>
@@ -566,7 +573,7 @@ function ClientReviewInner() {
   const clientUtilityBar = (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 sm:px-4">
       <div className="flex items-center gap-2">
-        <UserCheck className="h-3.5 w-3.5 text-[#10B981]" />
+        <UserCheck className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
         <span>
           Masuk sebagai <strong className="text-white">{bundle.actor.name}</strong>
         </span>
@@ -593,7 +600,7 @@ function ClientReviewInner() {
     },
     2: {
       title: "2/3 — Kirim Semua Feedback sekaligus",
-      body: "Pin baru berstatus draft (hanya Anda yang melihat) sampai Anda menekan Kirim Semua Feedback.",
+      body: "Pin baru berstatus draft (hanya kamu yang melihat) sampai kamu menekan Kirim Semua Feedback.",
     },
     3: {
       title: "3/3 — Approve Versi Ini saat final",
@@ -627,7 +634,7 @@ function ClientReviewInner() {
       {coachStep !== null && coachCopy[coachStep] && (
         <div className="fixed bottom-4 left-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-lg border border-slate-700 bg-[#111827] p-4 text-[#F8FAFC] shadow-2xl">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#10B981]">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#F3F3EF]">
               <Sparkles className="h-3.5 w-3.5" />
               <span>{coachCopy[coachStep].title}</span>
             </div>
@@ -679,7 +686,7 @@ function ClientReviewInner() {
           >
             <h2 className="text-base font-bold">Ganti nama tamu</h2>
             <p className="mt-1 text-xs text-[#52524E]">
-              Nama baru akan tercatat pada pin dan komentar Anda berikutnya.
+              Nama baru akan tercatat pada pin dan komentar kamu berikutnya.
             </p>
             <form onSubmit={handleJoinSubmit} className="mt-4 space-y-3">
               <input
@@ -687,7 +694,7 @@ function ClientReviewInner() {
                 maxLength={40}
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
-                placeholder="Nama lengkap Anda"
+                placeholder="Nama lengkap kamu"
                 className="min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
               />
               {bundle.project.has_passcode && (
@@ -703,7 +710,7 @@ function ClientReviewInner() {
                   className="font-mono-data min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
                 />
               )}
-              {joinError && <p className="text-xs text-[#F43F5E]">{joinError}</p>}
+              {joinError && <InlineError>{joinError}</InlineError>}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

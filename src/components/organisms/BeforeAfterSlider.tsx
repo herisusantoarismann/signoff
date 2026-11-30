@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, X } from "lucide-react";
 import type { DesignFrameRecord, DesignVersionRecord } from "@/lib/domain/types";
 
@@ -43,6 +43,16 @@ export function BeforeAfterSlider({
   const [selectedTitle, setSelectedTitle] = useState<string>(
     initialFrameTitle || frameTitles[0] || ""
   );
+
+  // Esc closes the comparison, like every other dialog.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 

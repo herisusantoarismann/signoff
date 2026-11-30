@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { InlineError } from "@/components/atoms/InlineError";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -51,9 +52,7 @@ export default function ResetPasswordPage() {
         >
           <h1 className="text-xl font-bold">Buat password baru</h1>
           {error && (
-            <p className="mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#F43F5E]">
-              {error}
-            </p>
+            <InlineError className="mt-3">{error}</InlineError>
           )}
           <div className="mt-4">
             <label className="block text-xs font-semibold">Password baru</label>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertTriangle, Trash2 } from "lucide-react";
 import { OwnerHeader } from "@/components/organisms/OwnerHeader";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -116,7 +117,7 @@ export default function SettingsPage() {
         return;
       }
       const supabase = createBrowserSupabaseClient();
-      if (supabase) await supabase.auth.signOut();
+      if (supabase) await supabase.auth.signOut({ scope: "local" });
       router.push("/");
       router.refresh();
     } finally {
@@ -212,15 +213,18 @@ export default function SettingsPage() {
           </button>
         </div>
 
-        <div className="rounded-lg border border-rose-300 bg-white p-5">
-          <h2 className="text-base font-bold text-[#F43F5E]">Zona Bahaya</h2>
+        <div className="rounded-lg border-2 border-[#141414] bg-white p-5">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            Zona Bahaya
+          </h2>
           <p className="mt-1 text-xs text-[#52524E]">
             Menghapus akun akan menghapus permanen seluruh proyek dan gambar di Storage.
           </p>
           <button
             type="button"
             onClick={() => setShowDeleteModal(true)}
-            className="mt-3 min-h-[38px] rounded border border-rose-300 px-4 text-xs font-semibold text-[#F43F5E] hover:bg-rose-50"
+            className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[#141414] px-4 text-xs font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
           >
             Hapus akun permanen
           </button>
@@ -236,7 +240,10 @@ export default function SettingsPage() {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 shadow-xl"
           >
-            <h2 className="text-base font-bold text-[#F43F5E]">Konfirmasi hapus akun</h2>
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Konfirmasi hapus akun
+            </h2>
             <p className="mt-2 text-xs text-[#52524E]">
               Ketik email akun kamu (<span className="font-mono-data">{email}</span>) untuk menghapus akun dan semua proyek secara permanen.
             </p>
@@ -258,7 +265,7 @@ export default function SettingsPage() {
                 type="button"
                 disabled={busy || confirmDeleteEmail.trim().toLowerCase() !== email.toLowerCase()}
                 onClick={deleteAccount}
-                className="min-h-[38px] rounded bg-[#F43F5E] px-4 text-xs font-semibold text-white disabled:opacity-40"
+                className="min-h-[38px] rounded bg-[#141414] px-4 text-xs font-semibold text-[#F3F3EF] hover:bg-neutral-800 disabled:opacity-40"
               >
                 {busy ? "Menghapus..." : "Hapus akun"}
               </button>

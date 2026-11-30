@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Shuffle } from "lucide-react";
+import { InlineError } from "@/components/atoms/InlineError";
 
 interface CreateProjectModalProps {
   open: boolean;
@@ -78,9 +79,7 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
         <h2 className="text-base font-bold">Buat proyek baru</h2>
 
         {error && (
-          <p className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#F43F5E]">
-            {error}
-          </p>
+          <InlineError className="mt-2">{error}</InlineError>
         )}
 
         <div className="mt-4 space-y-3">

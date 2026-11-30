@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   BoxSelect,
   Eye,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Maximize2,
   Minus,
+  MoreHorizontal,
   Plus,
 } from "lucide-react";
 import {
@@ -102,8 +104,17 @@ export function DesignCanvas({
 
   const [zoom, setZoom] = useState<number>(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
-  const [imgStatus, setImgStatus] = useState<"loading" | "ready" | "error">("loading");
   const [imgRetryKey, setImgRetryKey] = useState(0);
+  // Image load state is tied to the exact image being shown. A new frame, retry, or refreshed
+  // signed URL gets a new key and therefore starts as "loading" without an effect. (The old
+  // effect reset ran AFTER a cached image's onLoad, leaving the canvas stuck on "Memuat".)
+  const imageKey = frame ? `${frame.id}|${imgRetryKey}|${frame.signed_url || frame.image_path}` : "";
+  const [imgState, setImgState] = useState<{ key: string; status: "ready" | "error" } | null>(null);
+  const imgStatus: "loading" | "ready" | "error" =
+    imgState && imgState.key === imageKey ? imgState.status : "loading";
+  const [isMobile, setIsMobile] = useState(false);
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+  const [sheetBottom, setSheetBottom] = useState(0);
 
   const [dragBoxStart, setDragBoxStart] = useState<{ x: number; y: number } | null>(null);
   const [dragBoxCur, setDragBoxCur] = useState<{ x: number; y: number } | null>(null);
@@ -128,9 +139,48 @@ export function DesignCanvas({
   const effectiveTool: CanvasTool = spaceHeld ? "pan" : locked && tool !== "pan" ? "pan" : tool;
 
   useEffect(() => {
-    setImgStatus("loading");
     setComposer(null);
   }, [frame?.id]);
+
+  // Phones (< 640px) get a bottom-sheet composer rendered outside the zoom transform.
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  // Keep the mobile sheet above the on-screen keyboard (visualViewport shrinks when it opens).
+  useEffect(() => {
+    if (!isMobile || !composer || typeof window === "undefined" || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () =>
+      setSheetBottom(Math.max(0, window.innerHeight - (vv.height + vv.offsetTop)));
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [isMobile, composer]);
+
+  // On phones, scroll so the spot being pinned stays visible above the sheet.
+  useEffect(() => {
+    if (!isMobile || !composer || !stageRef.current || !surfaceRef.current) return;
+    const stage = stageRef.current;
+    const y = composer.yNorm * surfaceRef.current.offsetHeight * zoom;
+    stage.scrollTo({ top: Math.max(0, y - 96), behavior: "smooth" });
+  }, [isMobile, composer, zoom]);
+
+  /** Marks an already-cached image ready (its load event may fire before React attaches onLoad). */
+  function markIfAlreadyLoaded(img: HTMLImageElement | null) {
+    if (img && img.complete && img.naturalWidth > 0 && imgStatus === "loading") {
+      setImgState({ key: imageKey, status: "ready" });
+    }
+  }
 
   // Hold Space for Pan, Esc to cancel composer
   useEffect(() => {
@@ -273,6 +323,66 @@ export function DesignCanvas({
     }
   }
 
+  function renderComposerFields(mobile: boolean) {
+    if (!composer) return null;
+    const btn = mobile ? "min-h-[44px] px-4 text-sm" : "min-h-[34px] px-3 text-xs";
+    return (
+      <>
+        <div className="mb-2 flex items-center justify-between">
+          <span className={mobile ? "text-sm font-bold" : "text-xs font-bold"}>
+            {composer.kind === "box" ? "Catatan area" : "Pin baru"}
+          </span>
+          {!mobile && (
+            <span className="text-[11px] text-[#52524E]">{lockedReason || "Esc untuk batal"}</span>
+          )}
+        </div>
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {(Object.keys(PIN_CATEGORY_LABELS) as PinCategory[]).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              aria-pressed={composerCategory === cat}
+              onClick={() => setComposerCategory(cat)}
+              className={`rounded border font-medium ${
+                mobile ? "min-h-[36px] px-3 text-xs" : "px-2 py-0.5 text-[11px]"
+              } ${
+                composerCategory === cat
+                  ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
+                  : "border-[#DFDFD8] bg-[#F3F3EF] text-[#52524E]"
+              }`}
+            >
+              {PIN_CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+        <textarea
+          autoFocus
+          rows={mobile ? 2 : 3}
+          value={composerBody}
+          onChange={(e) => setComposerBody(e.target.value)}
+          placeholder="Tulis revisi spesifik di titik ini..."
+          className="w-full rounded border border-[#C9C9C0] p-2 text-base text-[#141414] focus:border-[#141414] focus:outline-none sm:text-sm"
+        />
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setComposer(null)}
+            className={`${btn} rounded border border-[#C9C9C0] font-semibold text-[#141414]`}
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={!composerBody.trim() || submittingPin}
+            className={`${btn} rounded bg-[#141414] font-semibold text-[#F3F3EF] disabled:opacity-45`}
+          >
+            {submittingPin ? "Menyimpan..." : "Simpan"}
+          </button>
+        </div>
+      </>
+    );
+  }
+
   if (!frame) {
     return (
       <div className="canvas-grid-bg flex flex-1 items-center justify-center p-8 text-center text-slate-300">
@@ -340,10 +450,7 @@ export function DesignCanvas({
                 <p className="text-sm">Gambar gagal dimuat.</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setImgStatus("loading");
-                    setImgRetryKey((k) => k + 1);
-                  }}
+                  onClick={() => setImgRetryKey((k) => k + 1)}
                   className="rounded bg-[#F3F3EF] px-3 py-1.5 text-xs font-semibold text-[#141414]"
                 >
                   Muat ulang gambar
@@ -352,10 +459,11 @@ export function DesignCanvas({
             ) : (
               <img
                 key={`${frame.id}-${imgRetryKey}`}
+                ref={markIfAlreadyLoaded}
                 src={imageSrc}
                 alt={frame.title}
-                onLoad={() => setImgStatus("ready")}
-                onError={() => setImgStatus("error")}
+                onLoad={() => setImgState({ key: imageKey, status: "ready" })}
+                onError={() => setImgState({ key: imageKey, status: "error" })}
                 className={`block w-full rounded-md pointer-events-none ${
                   imgStatus === "ready" ? "opacity-100" : "h-0 opacity-0"
                 }`}
@@ -408,7 +516,7 @@ export function DesignCanvas({
                       <button
                         type="button"
                         aria-label={`Pin ${pin.pin_number}, ${PIN_CATEGORY_LABELS[pin.category]}, ${PIN_STATUS_LABELS[pin.status]}, oleh ${pin.author_name}`}
-                        className={`font-mono-data absolute -left-2 -top-3 flex h-6 min-w-[24px] items-center justify-center rounded-full border-2 px-1 text-[11px] font-bold text-white shadow ${
+                        className={`font-mono-data absolute -left-2 -top-3 flex h-6 min-w-[24px] items-center justify-center rounded-full border-2 px-1 text-[11px] font-bold text-[#141414] shadow ${
                           STATUS_DOT_BG[pin.status]
                         } ${isDraft ? "border-dashed border-[#F3F3EF]" : "border-white"}`}
                       >
@@ -433,10 +541,10 @@ export function DesignCanvas({
                       top: `${pin.y_norm * 100}%`,
                       transform: `translate(calc(-50% + ${nudge.dx}px), calc(-50% + ${nudge.dy}px))`,
                     }}
-                    className="absolute z-20 flex h-11 w-11 items-center justify-center bg-transparent p-0 focus:outline-none"
+                    className="absolute z-20 flex h-11 w-11 items-center justify-center rounded-full bg-transparent p-0 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#F3F3EF]"
                   >
                     <span
-                      className={`font-mono-data flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold text-white shadow-md transition ${
+                      className={`font-mono-data flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold text-[#141414] shadow-md transition ${
                         STATUS_DOT_BG[pin.status]
                       } ${isDraft ? "border-dashed border-[#F3F3EF]" : "border-white"} ${
                         isSelected ? "scale-115 ring-4 ring-[#F3F3EF]/35" : ""
@@ -453,6 +561,61 @@ export function DesignCanvas({
                 );
               })}
 
+            {/* Leader callout for the selected pin: dot → 45° line → ink block, the logo as UI */}
+            {imgStatus === "ready" &&
+              !composer &&
+              (() => {
+                const pin = visiblePins.find((p) => p.id === selectedPinId);
+                if (!pin) return null;
+                const firstComment = pin.comments.find((c) => !c.deleted_at)?.body?.trim() ?? "";
+                const text = firstComment.length > 70 ? `${firstComment.slice(0, 67)}…` : firstComment;
+                const flipX = pin.x_norm > 0.62;
+                const flipY = pin.y_norm > 0.72;
+                const LEN = 34;
+                return (
+                  <div
+                    aria-hidden="true"
+                    data-testid="pin-leader"
+                    className="pointer-events-none absolute z-[25]"
+                    style={{
+                      left: `${pin.x_norm * 100}%`,
+                      top: `${pin.y_norm * 100}%`,
+                      // Keep the callout at screen size whatever the zoom.
+                      transform: `scale(${1 / zoom})`,
+                      transformOrigin: "0 0",
+                    }}
+                  >
+                    <svg
+                      width={LEN}
+                      height={LEN}
+                      className="absolute overflow-visible"
+                      style={{ left: flipX ? -LEN : 0, top: flipY ? -LEN : 0 }}
+                    >
+                      <line
+                        x1={flipX ? LEN : 0}
+                        y1={flipY ? LEN : 0}
+                        x2={flipX ? 0 : LEN}
+                        y2={flipY ? 0 : LEN}
+                        stroke="#F3F3EF"
+                        strokeWidth={2.5}
+                      />
+                    </svg>
+                    <div
+                      className="absolute w-max max-w-[220px] bg-[#141414] px-2.5 py-1.5 text-xs text-[#F3F3EF] shadow-lg ring-1 ring-[#F3F3EF]/40"
+                      style={{
+                        left: flipX ? undefined : LEN,
+                        right: flipX ? LEN : undefined,
+                        top: flipY ? undefined : LEN - 2,
+                        bottom: flipY ? LEN - 2 : undefined,
+                      }}
+                    >
+                      <span className="font-mono-data font-bold">#{pin.pin_number}</span>
+                      {text && <span className="ml-1.5">{text}</span>}
+                    </div>
+                  </div>
+                );
+              })()}
+
             {/* Live Drag Box Preview */}
             {liveBoxPreview && (
               <div
@@ -466,8 +629,8 @@ export function DesignCanvas({
               />
             )}
 
-            {/* C04 Edge-Flipping Pin Composer Popover (bottom-docked on narrow phones, edge-flipped on sm+) */}
-            {composer && (
+            {/* C04 Pin composer, desktop/tablet: popover anchored to the pin, edge-flipped */}
+            {composer && !isMobile && (
               <form
                 data-pin-ui="true"
                 onSubmit={submitComposer}
@@ -478,169 +641,129 @@ export function DesignCanvas({
                     "--cy": `${composer.yNorm > 0.65 ? Math.max(4, composer.yNorm * 100 - 30) : composer.yNorm * 100}%`,
                   } as React.CSSProperties
                 }
-                className="fixed inset-x-3 bottom-[124px] z-40 rounded-lg border border-[#141414] bg-white p-3 text-[#141414] shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-[var(--cx)] sm:top-[var(--cy)] sm:z-30 sm:w-72"
+                className="absolute left-[var(--cx)] top-[var(--cy)] z-30 w-72 rounded-lg border border-[#141414] bg-white p-3 text-[#141414] shadow-2xl"
               >
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-bold">
-                    {composer.kind === "box" ? "Catatan Area Box" : "Pin Baru"}
-                  </span>
-                  <span className="font-mono-data text-[10px] text-[#787872]">
-                    {lockedReason || "Tekan Esc untuk batal"}
-                  </span>
-                </div>
-                <div className="mb-2 flex flex-wrap gap-1">
-                  {(Object.keys(PIN_CATEGORY_LABELS) as PinCategory[]).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setComposerCategory(cat)}
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium border ${
-                        composerCategory === cat
-                          ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
-                          : "border-[#DFDFD8] bg-[#F3F3EF] text-[#52524E]"
-                      }`}
-                    >
-                      {PIN_CATEGORY_LABELS[cat]}
-                    </button>
-                  ))}
-                </div>
-                <textarea
-                  autoFocus
-                  rows={3}
-                  value={composerBody}
-                  onChange={(e) => setComposerBody(e.target.value)}
-                  placeholder="Tulis revisi spesifik di titik ini..."
-                  className="w-full rounded border border-[#C9C9C0] p-2 text-sm text-[#141414] focus:border-[#141414] focus:outline-none"
-                />
-                <div className="mt-2 flex justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setComposer(null)}
-                    className="min-h-[34px] rounded border border-[#C9C9C0] px-3 text-xs font-semibold text-[#141414]"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!composerBody.trim() || submittingPin}
-                    className="min-h-[34px] rounded bg-[#141414] px-3 text-xs font-semibold text-[#F3F3EF] disabled:opacity-45"
-                  >
-                    {submittingPin ? "Menyimpan..." : "Simpan"}
-                  </button>
-                </div>
+                {renderComposerFields(false)}
               </form>
             )}
           </div>
         </div>
       </div>
 
-      {/* Floating Canvas Toolbar */}
-      <div className="pointer-events-none absolute bottom-16 left-0 right-0 z-20 flex justify-center px-2 sm:px-3 md:bottom-4">
-        <div
-          aria-label="Alat kanvas"
-          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-700 bg-[#1E293B] px-2 py-1.5 text-xs text-slate-200 shadow-2xl"
-        >
-          {!locked && (
-            <>
-              <button
-                type="button"
-                onClick={() => onToolChange("pin")}
-                className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 font-semibold ${
-                  effectiveTool === "pin"
-                    ? "bg-[#F3F3EF] text-[#141414]"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                <span>Pin</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onToolChange("box")}
-                className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 font-semibold ${
-                  effectiveTool === "box"
-                    ? "bg-[#F3F3EF] text-[#141414]"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                <BoxSelect className="h-3.5 w-3.5" />
-                <span>Box</span>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => onToolChange("pan")}
-            className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 font-semibold ${
-              effectiveTool === "pan"
-                ? "bg-[#F3F3EF] text-[#141414]"
-                : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <Hand className="h-3.5 w-3.5" />
-            <span>Geser</span>
-          </button>
-
-          <span className="mx-0.5 h-4 w-px bg-slate-700" />
-
-          <button
-            type="button"
-            aria-label="Perkecil"
-            onClick={() => setZoom((z) => clampZoom(z - 0.25))}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-700 hover:text-white"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <span className="font-mono-data min-w-[44px] text-center text-[11px] font-semibold">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            aria-label="Perbesar"
-            onClick={() => setZoom((z) => clampZoom(z + 0.25))}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-700 hover:text-white"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label="Fit layar"
-            onClick={handleFitZoom}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-700 hover:text-white"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-          </button>
-
-          <span className="mx-0.5 h-4 w-px bg-slate-700" />
-
-          <button
-            type="button"
-            onClick={onToggleHideResolved}
-            className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 font-semibold ${
-              hideResolved
-                ? "bg-[#F3F3EF] text-[#141414]"
-                : "text-slate-300 hover:text-white"
-            }`}
-          >
-            {hideResolved ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            <span>{hideResolved ? "Tampilkan Resolved" : "Sembunyikan Resolved"}</span>
-          </button>
-
-          {canPeekPrevious && (
-            <button
-              type="button"
-              onClick={onTogglePeekPrevious}
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 font-semibold ${
-                peekPreviousPins
-                  ? "bg-[#F3F3EF] text-[#141414]"
-                  : "text-slate-300 hover:text-white"
-              }`}
+      {/* Floating canvas toolbar: one row on phones (view options behind "⋯"), hidden while composing */}
+      {!(isMobile && composer) && (
+        <div className="pointer-events-none absolute bottom-16 left-0 right-0 z-20 flex flex-col items-center gap-2 px-2 sm:px-3 md:bottom-4">
+          {isMobile && moreToolsOpen && (
+            <div
+              aria-label="Opsi tampilan"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-700 bg-[#1E293B] px-2 py-1.5 text-xs text-slate-200 shadow-2xl"
             >
-              Intip Pin v1
-            </button>
+              {renderViewOptions()}
+            </div>
           )}
+          <div
+            aria-label="Alat kanvas"
+            className="pointer-events-auto flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-xl border border-slate-700 bg-[#1E293B] px-2 py-1.5 text-xs text-slate-200 shadow-2xl sm:flex-wrap"
+          >
+            {!locked && (
+              <>
+                {toolButton("pin", <MapPin className="h-3.5 w-3.5" />, "Pin")}
+                {toolButton("box", <BoxSelect className="h-3.5 w-3.5" />, "Area")}
+              </>
+            )}
+            {toolButton("pan", <Hand className="h-3.5 w-3.5" />, "Geser")}
+
+            {isMobile ? (
+              <button
+                type="button"
+                aria-label="Opsi tampilan lainnya"
+                aria-expanded={moreToolsOpen}
+                onClick={() => setMoreToolsOpen((v) => !v)}
+                className={`inline-flex h-11 w-11 items-center justify-center rounded-lg font-bold ${
+                  moreToolsOpen ? "bg-[#F3F3EF] text-[#141414]" : "text-slate-300"
+                }`}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            ) : (
+              <>
+                <span className="mx-0.5 h-4 w-px bg-slate-700" />
+                {renderViewOptions()}
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* C04 Pin composer, phones: bottom sheet portalled outside the zoom transform,
+          lifted above the on-screen keyboard and the safe area. */}
+      {composer &&
+        isMobile &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <form
+            data-pin-ui="true"
+            onSubmit={submitComposer}
+            onClick={(e) => e.stopPropagation()}
+            style={{ bottom: sheetBottom }}
+            className="fixed inset-x-0 z-50 rounded-t-xl border-t border-[#141414] bg-white px-4 pt-3 text-[#141414] shadow-[0_-12px_32px_rgba(0,0,0,0.35)] pb-[max(12px,env(safe-area-inset-bottom))]"
+          >
+            {renderComposerFields(true)}
+          </form>,
+          document.body
+        )}
     </div>
   );
+
+  function toolButton(id: CanvasTool, icon: React.ReactNode, label: string) {
+    const active = effectiveTool === id;
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={() => onToolChange(id)}
+        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 font-semibold sm:min-h-[32px] sm:px-2.5 ${
+          active ? "bg-[#F3F3EF] text-[#141414]" : "text-slate-300 hover:text-white"
+        }`}
+      >
+        {icon}
+        <span>{label}</span>
+      </button>
+    );
+  }
+
+  function renderViewOptions() {
+    const iconBtn =
+      "inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-700 hover:text-white sm:h-8 sm:w-8";
+    const toggle = (on: boolean) =>
+      `inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 font-semibold sm:min-h-[32px] ${
+        on ? "bg-[#F3F3EF] text-[#141414]" : "text-slate-300 hover:text-white"
+      }`;
+    return (
+      <>
+        <button type="button" aria-label="Perkecil" onClick={() => setZoom((z) => clampZoom(z - 0.25))} className={iconBtn}>
+          <Minus className="h-3.5 w-3.5" />
+        </button>
+        <span className="font-mono-data min-w-[44px] text-center text-[11px] font-semibold">
+          {Math.round(zoom * 100)}%
+        </span>
+        <button type="button" aria-label="Perbesar" onClick={() => setZoom((z) => clampZoom(z + 0.25))} className={iconBtn}>
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" aria-label="Pas di layar" onClick={handleFitZoom} className={iconBtn}>
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+        <span className="mx-0.5 h-4 w-px bg-slate-700" />
+        <button type="button" aria-pressed={hideResolved} onClick={onToggleHideResolved} className={toggle(hideResolved)}>
+          {hideResolved ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+          <span>{hideResolved ? "Tampilkan yang selesai" : "Sembunyikan yang selesai"}</span>
+        </button>
+        {canPeekPrevious && (
+          <button type="button" aria-pressed={peekPreviousPins} onClick={onTogglePeekPrevious} className={toggle(peekPreviousPins)}>
+            Intip Pin v1
+          </button>
+        )}
+      </>
+    );
+  }
 }

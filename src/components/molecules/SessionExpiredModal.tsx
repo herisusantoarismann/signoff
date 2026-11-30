@@ -37,7 +37,7 @@ export function SessionExpiredModal({ open, nextPath }: SessionExpiredModalProps
               Sesi login berakhir
             </h2>
             <p className="text-xs text-[#52524E]">
-              Autentikasi Anda perlu diperbarui sebelum menyimpan perubahan.
+              Masuk lagi dulu supaya perubahan kamu bisa disimpan.
             </p>
           </div>
         </div>

@@ -34,6 +34,8 @@ interface ThreadSidebarProps {
   onSubmitDrafts: () => Promise<void> | void;
   mobileSheetOpen: boolean;
   onToggleMobileSheet: () => void;
+  /** Phone-only primary action shown in the sheet's peek bar (e.g. "Approve v2"). */
+  peekAction?: React.ReactNode;
 }
 
 const STATUS_BADGE: Record<PinStatus, string> = {
@@ -69,6 +71,7 @@ export function ThreadSidebar({
   onSubmitDrafts,
   mobileSheetOpen,
   onToggleMobileSheet,
+  peekAction,
 }: ThreadSidebarProps) {
   const [tab, setTab] = useState<"pins" | "activity">("pins");
   const [statusFilter, setStatusFilter] = useState<"all" | PinStatus>("all");
@@ -127,15 +130,18 @@ export function ThreadSidebar({
             )}
           </span>
         </button>
-        {!mobileSheetOpen && actorRole === "client" && draftCount > 0 && !locked && (
+        {!mobileSheetOpen && actorRole === "client" && draftCount > 0 && !locked ? (
+          // Sending feedback comes before approving: drafts take the thumb slot first.
           <button
             type="button"
             disabled={submittingDrafts}
             onClick={onSubmitDrafts}
-            className="min-h-[34px] shrink-0 rounded bg-[#141414] px-2.5 text-[11px] font-bold text-[#F3F3EF] disabled:opacity-50"
+            className="min-h-[44px] shrink-0 rounded bg-[#141414] px-4 text-sm font-bold text-[#F3F3EF] disabled:opacity-50"
           >
             {submittingDrafts ? "Mengirim..." : `Kirim (${draftCount})`}
           </button>
+        ) : (
+          !mobileSheetOpen && peekAction
         )}
       </div>
 
@@ -325,7 +331,7 @@ export function ThreadSidebar({
                                   <button
                                     type="button"
                                     onClick={() => onDeleteComment(c.id)}
-                                    className="text-[#F43F5E] hover:underline"
+                                    className="font-semibold text-[#141414] hover:underline"
                                   >
                                     Hapus
                                   </button>
@@ -425,7 +431,7 @@ export function ThreadSidebar({
                                 <button
                                   type="button"
                                   onClick={() => onDeletePin(pin.id)}
-                                  className="inline-flex min-h-[30px] items-center gap-1 rounded border border-rose-300 px-2.5 text-[11px] font-semibold text-[#F43F5E] hover:bg-rose-50"
+                                  className="inline-flex min-h-[30px] items-center gap-1 rounded border border-[#141414] px-2.5 text-[11px] font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
                                 >
                                   <Trash2 className="h-3 w-3" /> Hapus Pin
                                 </button>
@@ -448,7 +454,7 @@ export function ThreadSidebar({
                               <button
                                 type="button"
                                 onClick={() => onDeletePin(pin.id)}
-                                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-rose-300 px-2.5 text-[11px] font-semibold text-[#F43F5E]"
+                                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-[#141414] px-2.5 text-[11px] font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
                               >
                                 <Trash2 className="h-3 w-3" /> Hapus Draft
                               </button>

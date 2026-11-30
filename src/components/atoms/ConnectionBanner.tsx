@@ -14,12 +14,10 @@ export function ConnectionBanner({ state }: { state: ConnectionState }) {
   return (
     <div
       role="status"
-      className={`flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium ${
-        isRestored
-          ? "bg-emerald-950/90 text-emerald-200 border-b border-emerald-800"
-          : isOffline
-          ? "bg-rose-950/90 text-rose-200 border-b border-rose-800"
-          : "bg-amber-950/90 text-amber-200 border-b border-amber-800"
+      className={`flex items-center justify-center gap-2 border-b px-3 py-1.5 text-xs font-medium ${
+        isOffline
+          ? "border-[#141414] bg-[#F3F3EF] text-[#141414]"
+          : "border-white/10 bg-[#141414] text-[#F3F3EF]"
       }`}
     >
       {isOffline ? (

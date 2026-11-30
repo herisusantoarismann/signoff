@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Archive, ArchiveRestore, Settings, Trash2, X } from "lucide-react";
@@ -11,7 +11,9 @@ import { DeleteProjectDialog } from "@/components/molecules/DeleteProjectDialog"
 import { SessionExpiredModal } from "@/components/molecules/SessionExpiredModal";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
-import { buildAutoReleaseNotes } from "@/lib/utils/release-notes";
+import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
+import { latestVersionOf } from "@/lib/utils/versions";
+import { uploadDesignVersion, type VersionUploadInput } from "@/lib/upload/upload-client";
 import { formatIndonesianDateTime, formatRelativeTime } from "@/lib/utils/dates";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type {
@@ -88,28 +90,40 @@ function OwnerWorkspaceInner() {
 
   const hasBundle = Boolean(bundle);
 
-  // Refresh signed URLs every 50 minutes (1h expiry)
+  const bundleRef = useRef<ReviewBundle | null>(null);
+  bundleRef.current = bundle;
+
+  /** Refetch the authoritative workspace state (also refreshes 1-hour signed image URLs). */
+  const refreshBundle = useCallback(async (): Promise<ReviewBundle | null> => {
+    const res = await fetch(`/api/projects/${projectId}`);
+    if (res.status === 401) {
+      setSessionExpired(true);
+      return null;
+    }
+    if (!res.ok) return null;
+    const fresh = (await res.json()) as ReviewBundle;
+    setBundle(fresh);
+    return fresh;
+  }, [projectId]);
+
+  // Safety net for signed URLs (1-hour TTL) on tabs that stay open and visible.
   useEffect(() => {
     if (!hasBundle) return;
-    const timer = setInterval(async () => {
-      const res = await fetch(`/api/projects/${projectId}`);
-      if (res.status === 401) {
-        setSessionExpired(true);
-        return;
-      }
-      if (res.ok) {
-        const fresh = (await res.json()) as ReviewBundle;
-        setBundle(fresh);
-      }
-    }, 50 * 60 * 1000);
+    const timer = setInterval(() => void refreshBundle(), 50 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [hasBundle, projectId]);
+  }, [hasBundle, refreshBundle]);
 
   const { presenceMembers, connectionState } = useReviewRealtime({
     shareToken: bundle?.project.share_token ?? null,
     actor: bundle?.actor ?? null,
-    setBundle,
-    onNewVersion: (label) => setLatestBroadcastLabel(label),
+    onSignal: async (signals) => {
+      const before = latestVersionOf(bundleRef.current);
+      const fresh = await refreshBundle();
+      const after = latestVersionOf(fresh);
+      if (signals.has("version_created") && after && after.id !== before?.id) {
+        setLatestBroadcastLabel(after.label);
+      }
+    },
   });
 
   const sortedVersions = useMemo(
@@ -119,22 +133,13 @@ function OwnerWorkspaceInner() {
   );
   const latestVersion = sortedVersions[sortedVersions.length - 1] ?? null;
 
-  const autoReleaseNotes = useMemo(() => {
-    if (!bundle || !latestVersion) return "";
-    const latestFrameIds = new Set(
-      bundle.frames.filter((f) => f.version_id === latestVersion.id).map((f) => f.id)
-    );
-    const openPins = bundle.pins.filter(
-      (p) => latestFrameIds.has(p.frame_id) && p.submitted_at !== null && p.status === "open"
-    );
-    return buildAutoReleaseNotes(openPins);
-  }, [bundle, latestVersion]);
+  const autoReleaseNotes = useMemo(() => buildReleaseNotesForNextUpload(bundle), [bundle]);
 
   async function apiMutate<T>(url: string, init: RequestInit): Promise<T> {
     const res = await fetch(url, init);
     if (res.status === 401) {
       setSessionExpired(true);
-      throw new Error("Sesi login Anda telah berakhir.");
+      throw new Error("Sesi login kamu telah berakhir.");
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -355,12 +360,9 @@ function OwnerWorkspaceInner() {
     }
   }
 
-  async function handleUploadVersion(formData: FormData) {
+  async function handleUploadVersion(input: VersionUploadInput) {
     try {
-      await apiMutate(`/api/projects/${projectId}/versions`, {
-        method: "POST",
-        body: formData,
-      });
+      await uploadDesignVersion(projectId, input);
       showToast({ message: "Versi baru berhasil diunggah!", tone: "success" });
       await loadWorkspace();
     } catch (err) {
@@ -803,7 +805,7 @@ function OwnerWorkspaceInner() {
                   setSettingsOpen(false);
                   setDeleteOpen(true);
                 }}
-                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-[#F43F5E] hover:bg-rose-100"
+                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded border border-[#141414] bg-white px-3 text-xs font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F3F3EF]"
               >
                 <Trash2 className="h-4 w-4" />
                 Hapus Proyek Permanen
