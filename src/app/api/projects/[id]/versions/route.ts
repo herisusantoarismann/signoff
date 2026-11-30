@@ -71,12 +71,17 @@ export async function POST(
       return NextResponse.json({ error: message }, { status: 400 });
     };
 
-    // 1. Paths must be exactly the ones this route family issues.
+    // 1. Paths must be exactly the ones this route family issues (and frameIds unique).
     const extByPath = new Map<string, string>();
+    const seenFrameIds = new Set<string>();
     for (const f of frames) {
       if (!f || !isUuid(f.frameId) || typeof f.path !== "string") {
         return reject("Data frame tidak valid.");
       }
+      if (seenFrameIds.has(f.frameId)) {
+        return reject("Ada ID frame duplikat dalam satu upload.");
+      }
+      seenFrameIds.add(f.frameId);
       const ext = Object.values(ALLOWED_UPLOAD_MIME).find(
         (e) => f.path === framePath(projectId, versionId, f.frameId, e)
       );

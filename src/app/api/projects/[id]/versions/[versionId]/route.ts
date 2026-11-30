@@ -11,6 +11,46 @@ export async function PATCH(
     const check = await requireOwnerProject(projectId);
     if ("response" in check) return check.response;
 
+    if (check.project.archived_at) {
+      return NextResponse.json(
+        { error: "Proyek sedang diarsip (read-only). Kembalikan dulu untuk mengubah versi." },
+        { status: 409 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Payload JSON tidak valid." }, { status: 400 });
+    }
+
+    const updates: Record<string, unknown> = {};
+    if (body.status !== undefined) {
+      if (body.status !== "in_review" && body.status !== "changes_requested") {
+        return NextResponse.json({ error: "Status versi tidak valid." }, { status: 400 });
+      }
+      updates.status = body.status;
+    }
+    if (body.notes !== undefined) {
+      if (typeof body.notes !== "string") {
+        return NextResponse.json({ error: "Catatan rilis harus berupa teks." }, { status: 400 });
+      }
+      const trimmedNotes = body.notes.trim();
+      if (trimmedNotes.length > 5000) {
+        return NextResponse.json(
+          { error: "Catatan rilis maksimal 5000 karakter." },
+          { status: 400 }
+        );
+      }
+      updates.notes = trimmedNotes;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json(
+        { error: "Tidak ada perubahan yang dikirim." },
+        { status: 400 }
+      );
+    }
+
     const admin = createAdminSupabaseClient();
     const { data: version } = await admin
       .from("design_versions")
@@ -27,15 +67,6 @@ export async function PATCH(
         { error: "Versi yang sudah di-ACC tidak dapat diubah." },
         { status: 409 }
       );
-    }
-
-    const body = await req.json();
-    const updates: Record<string, unknown> = {};
-    if (body.status === "in_review" || body.status === "changes_requested") {
-      updates.status = body.status;
-    }
-    if (typeof body.notes === "string") {
-      updates.notes = body.notes.trim();
     }
 
     const { data: updated, error } = await admin
