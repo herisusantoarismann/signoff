@@ -50,6 +50,32 @@ describe("orphan upload cleanup", () => {
     expect(mocks.list).not.toHaveBeenCalledWith("projects/p1/versions/v-real", expect.anything());
   });
 
+  it("enforces exact 24h boundary, ignores missing timestamps, and chunks >500 removals", async () => {
+    const exactBoundary = new Date(NOW - 24 * 60 * 60 * 1000).toISOString();
+    const justInsideGrace = new Date(NOW - 24 * 60 * 60 * 1000 + 1).toISOString();
+    const manyFiles = Array.from({ length: 503 }, (_, i) => ({
+      name: `f-${i}.png`,
+      id: `id-${i}`,
+      created_at: OLD,
+    }));
+    manyFiles.push(
+      { name: "exact.png", id: "id-exact", created_at: exactBoundary },
+      { name: "grace.png", id: "id-grace", created_at: justInsideGrace },
+      { name: "no-ts.png", id: "id-nots", created_at: "" }
+    );
+    mocks.list.mockImplementation(async (path: string) => {
+      if (path === "projects/p1/versions") return { data: [{ name: "v-orphan", id: null }] };
+      if (path === "projects/p1/versions/v-orphan") return { data: manyFiles };
+      return { data: [] };
+    });
+
+    const res = await cleanupOrphanUploads(NOW);
+    expect(res.removed).toBe(504); // 503 old + exact boundary; grace & missing timestamp preserved
+    expect(mocks.remove).toHaveBeenCalledTimes(2);
+    expect(mocks.remove.mock.calls[0][0]).toHaveLength(500);
+    expect(mocks.remove.mock.calls[1][0]).toHaveLength(4);
+  });
+
   it("cron endpoint requires the CRON_SECRET bearer token", async () => {
     process.env.CRON_SECRET = "s3cret-value";
     const denied = await cronGet(new NextRequest("http://x/api/cron/cleanup-uploads"));

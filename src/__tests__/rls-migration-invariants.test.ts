@@ -1,0 +1,57 @@
+// @vitest-environment node
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase/migrations");
+
+describe("Supabase Migration & RLS 002 Invariants", () => {
+  const m001 = fs.readFileSync(path.join(MIGRATIONS_DIR, "001_initial_schema.sql"), "utf8");
+  const m002 = fs.readFileSync(path.join(MIGRATIONS_DIR, "002_owner_read_only_rls.sql"), "utf8");
+
+  it("drops all legacy FOR ALL owner policies across all 7 tables and storage.objects in 002", () => {
+    const legacyPolicies = [
+      "profiles_owner_all",
+      "projects_owner_all",
+      "design_versions_owner_all",
+      "design_frames_owner_all",
+      "pins_owner_all",
+      "pin_comments_owner_all",
+      "project_activity_owner_all",
+      "design_assets_owner_all",
+    ];
+    for (const policy of legacyPolicies) {
+      expect(m002).toContain(`DROP POLICY IF EXISTS "${policy}"`);
+    }
+  });
+
+  it("enforces strictly FOR SELECT TO authenticated read-only owner policies in 002", () => {
+    const selectPolicies = [
+      "profiles_owner_select",
+      "projects_owner_select",
+      "design_versions_owner_select",
+      "design_frames_owner_select",
+      "pins_owner_select",
+      "pin_comments_owner_select",
+      "project_activity_owner_select",
+      "design_assets_owner_select",
+    ];
+    for (const policy of selectPolicies) {
+      expect(m002).toContain(`CREATE POLICY "${policy}"`);
+    }
+
+    // Remove SQL comments before checking statements for prohibited write clauses
+    const withoutComments = m002.replace(/--.*$/gm, "");
+    expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR ALL\b/i);
+    expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR INSERT\b/i);
+    expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR UPDATE\b/i);
+    expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR DELETE\b/i);
+    expect(withoutComments).not.toMatch(/\bTO\s+(anon|public)\b/i);
+  });
+
+  it("preserves atomic create_pin(...) RPC and avoids anon table write policies in 001", () => {
+    expect(m001).toMatch(/CREATE OR REPLACE FUNCTION public\.create_pin\(/i);
+    const m001NoComments = m001.replace(/--.*$/gm, "");
+    expect(m001NoComments).not.toMatch(/CREATE POLICY[\s\S]*?\bTO\s+(anon|public)\b[\s\S]*?\bFOR\s+(ALL|INSERT|UPDATE|DELETE)\b/i);
+  });
+});

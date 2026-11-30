@@ -184,4 +184,81 @@ describe("version upload API (direct-to-Storage)", () => {
     expect(versionInsert?.[0].payload).toMatchObject({ id: VERSION_ID, version_number: 2, label: "v2" });
     expect(mocks.broadcast).toHaveBeenCalledWith("tok", "version_created", expect.any(Object));
   });
+
+  it("blocks unauthenticated (401) and archived projects (409) in upload-urls & finalize", async () => {
+    mocks.owner.mockResolvedValueOnce(null);
+    const unauth = await uploadUrlsPost(
+      jsonReq("http://x/api", { files: [{ type: "image/png", size: 100 }] }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(unauth.status).toBe(401);
+
+    mocks.db.mockResolvedValueOnce({ data: { ...project, archived_at: "2026-11-30T00:00:00Z" } });
+    const archUrls = await uploadUrlsPost(
+      jsonReq("http://x/api", { files: [{ type: "image/png", size: 100 }] }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(archUrls.status).toBe(409);
+
+    mocks.db.mockResolvedValueOnce({ data: { ...project, archived_at: "2026-11-30T00:00:00Z" } });
+    const archFinalize = await finalizePost(
+      jsonReq("http://x/api", {
+        versionId: VERSION_ID,
+        frames: [{ frameId: FRAME_ID, path: framePath(PROJECT_ID, VERSION_ID, FRAME_ID, "png") }],
+      }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(archFinalize.status).toBe(409);
+  });
+
+  it("rejects duplicate frameIds, zero-byte files, and cleans up storage + version row if frame insert fails", async () => {
+    const path = framePath(PROJECT_ID, VERSION_ID, FRAME_ID, "png");
+
+    // Duplicate frameIds
+    mocks.db.mockResolvedValueOnce({ data: project });
+    const dupRes = await finalizePost(
+      jsonReq("http://x/api", {
+        versionId: VERSION_ID,
+        frames: [
+          { frameId: FRAME_ID, path },
+          { frameId: FRAME_ID, path },
+        ],
+      }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(dupRes.status).toBe(400);
+    expect(mocks.remove).toHaveBeenCalledWith([path, path]);
+
+    // Zero-byte Storage object
+    mocks.remove.mockClear();
+    mocks.db.mockResolvedValueOnce({ data: project });
+    mocks.list.mockResolvedValueOnce({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 0 } }], error: null });
+    const zeroRes = await finalizePost(
+      jsonReq("http://x/api", { versionId: VERSION_ID, frames: [{ frameId: FRAME_ID, path }] }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(zeroRes.status).toBe(400);
+    expect(mocks.remove).toHaveBeenCalledWith([path]);
+
+    // DB frame insert fails -> rolls back design_versions row + removes storage objects
+    mocks.remove.mockClear();
+    mocks.list.mockResolvedValueOnce({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 1024 } }], error: null });
+    mocks.download.mockResolvedValueOnce({ data: blobOf(PNG), error: null });
+    mocks.db
+      .mockResolvedValueOnce({ data: project })
+      .mockResolvedValueOnce({ data: [{ version_number: 1 }] })
+      .mockResolvedValueOnce({ data: { id: VERSION_ID, label: "v2" }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: "db error" } }) // frames insert fails
+      .mockResolvedValueOnce({ data: null, error: null }); // delete rollback
+    const rollbackRes = await finalizePost(
+      jsonReq("http://x/api", { versionId: VERSION_ID, frames: [{ frameId: FRAME_ID, path }] }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(rollbackRes.status).toBe(500);
+    const versionRollbackDelete = mocks.db.mock.calls.find(
+      ([s]) => s.table === "design_versions" && s.op === "delete"
+    );
+    expect(versionRollbackDelete).toBeTruthy();
+    expect(mocks.remove).toHaveBeenCalledWith([path]);
+  });
 });
