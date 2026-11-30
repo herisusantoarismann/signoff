@@ -1,16 +1,33 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
+import {
+  ALLOWED_UPLOAD_MIME,
+  MAX_FRAMES_PER_VERSION,
+  MAX_FRAME_BYTES,
+  framePath,
+  isUuid,
+  sniffImageMime,
+} from "@/lib/upload/design-upload";
 
-const ALLOWED_MIME = new Map<string, string>([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/webp", "webp"],
-]);
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+interface FinalizeFrame {
+  frameId: string;
+  path: string;
+  title?: string;
+  width?: number;
+  height?: number;
+}
 
+/**
+ * Step 2 of a version upload (step 1: POST /versions/upload-urls, then the browser uploads
+ * each image straight to Storage). Body: { versionId, notes, frames: [{ frameId, path, title,
+ * width, height }] }.
+ *
+ * Every object is verified before anything is recorded: it must sit at the exact path issued
+ * for this project/version/frame, be at most 10 MB, and really be a PNG/JPEG/WebP (checked from
+ * the file's bytes, not its label). On any failure the uploaded objects are removed.
+ */
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -27,45 +44,78 @@ export async function POST(
       );
     }
 
-    const formData = await req.formData();
-    const notes = String(formData.get("notes") ?? "").trim();
-    const files = formData.getAll("files") as File[];
-    const titlesRaw = formData.getAll("titles").map((t) => String(t).trim());
-    const widthsRaw = formData.getAll("widths").map((w) => Number(w) || 1280);
-    const heightsRaw = formData.getAll("heights").map((h) => Number(h) || 800);
+    const body = await req.json().catch(() => null);
+    const versionId = body?.versionId;
+    const notes = typeof body?.notes === "string" ? body.notes.trim().slice(0, 5000) : "";
+    const frames = body?.frames as FinalizeFrame[] | undefined;
 
-    if (files.length === 0) {
+    if (!isUuid(versionId) || !Array.isArray(frames) || frames.length === 0) {
+      return NextResponse.json({ error: "Data upload tidak valid." }, { status: 400 });
+    }
+    if (frames.length > MAX_FRAMES_PER_VERSION) {
       return NextResponse.json(
-        { error: "Minimal 1 gambar desain (PNG, JPG, atau WebP) wajib diunggah." },
+        { error: `Maksimal ${MAX_FRAMES_PER_VERSION} frame per versi.` },
         { status: 400 }
       );
     }
 
-    for (const file of files) {
-      if (!ALLOWED_MIME.has(file.type)) {
-        return NextResponse.json(
-          { error: `Format file "${file.name}" tidak didukung. Gunakan PNG, JPG, atau WebP.` },
-          { status: 400 }
-        );
+    const admin = createAdminSupabaseClient();
+    const bucket = admin.storage.from("design-assets");
+    const folder = `projects/${projectId}/versions/${versionId}`;
+    const issuedPaths = frames
+      .map((f) => (typeof f?.path === "string" ? f.path : ""))
+      .filter((p) => p.startsWith(`${folder}/`));
+
+    const reject = async (message: string) => {
+      if (issuedPaths.length > 0) await bucket.remove(issuedPaths);
+      return NextResponse.json({ error: message }, { status: 400 });
+    };
+
+    // 1. Paths must be exactly the ones this route family issues.
+    const extByPath = new Map<string, string>();
+    for (const f of frames) {
+      if (!f || !isUuid(f.frameId) || typeof f.path !== "string") {
+        return reject("Data frame tidak valid.");
       }
-      if (file.size > MAX_FILE_BYTES) {
-        return NextResponse.json(
-          { error: `File "${file.name}" melebihi batas maksimal 10 MB.` },
-          { status: 400 }
-        );
+      const ext = Object.values(ALLOWED_UPLOAD_MIME).find(
+        (e) => f.path === framePath(projectId, versionId, f.frameId, e)
+      );
+      if (!ext) return reject("Lokasi file tidak valid.");
+      extByPath.set(f.path, ext);
+    }
+
+    // 2. Objects must exist and be within the size limit.
+    const { data: listed, error: listErr } = await bucket.list(folder, { limit: 100 });
+    if (listErr) throw listErr;
+    const sizeByName = new Map(
+      (listed ?? []).map((o) => [o.name, Number((o.metadata as { size?: number } | null)?.size ?? 0)])
+    );
+    for (const f of frames) {
+      const name = f.path.slice(folder.length + 1);
+      const size = sizeByName.get(name);
+      if (size === undefined) return reject("Ada file yang belum selesai diunggah. Coba lagi.");
+      if (size <= 0 || size > MAX_FRAME_BYTES) return reject("Ukuran file melebihi batas maksimal 10 MB.");
+    }
+
+    // 3. Content must really be an image of the declared kind.
+    for (const f of frames) {
+      const { data: blob, error: dlErr } = await bucket.download(f.path);
+      if (dlErr || !blob) throw dlErr ?? new Error("download failed");
+      const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      const mime = sniffImageMime(head);
+      if (!mime || ALLOWED_UPLOAD_MIME[mime] !== extByPath.get(f.path)) {
+        return reject("Salah satu file bukan gambar PNG, JPG, atau WebP yang valid.");
       }
     }
 
-    const admin = createAdminSupabaseClient();
+    // 4. Record the version and its frames.
     const { data: existingVersions } = await admin
       .from("design_versions")
       .select("version_number")
       .eq("project_id", projectId)
       .order("version_number", { ascending: false })
       .limit(1);
-
     const nextVersionNumber = (existingVersions?.[0]?.version_number ?? 0) + 1;
-    const versionId = crypto.randomUUID();
     const label = `v${nextVersionNumber}`;
 
     const { data: versionRow, error: verErr } = await admin
@@ -82,74 +132,51 @@ export async function POST(
       .select("*")
       .single();
 
-    if (verErr) throw verErr;
-
-    const uploadedPaths: string[] = [];
-    const framesToInsert: Record<string, unknown>[] = [];
-
-    try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const ext = ALLOWED_MIME.get(file.type) ?? "png";
-        const frameId = crypto.randomUUID();
-        const storagePath = `projects/${projectId}/versions/${versionId}/${frameId}.${ext}`;
-        const buffer = Buffer.from(await file.arrayBuffer());
-
-        const { error: uploadErr } = await admin.storage
-          .from("design-assets")
-          .upload(storagePath, buffer, {
-            contentType: file.type,
-            upsert: false,
-          });
-
-        if (uploadErr) {
-          throw new Error(`Gagal mengunggah ${file.name}: ${uploadErr.message}`);
-        }
-        uploadedPaths.push(storagePath);
-
-        const defaultTitle = file.name.replace(/\.[^.]+$/, "") || `Frame ${i + 1}`;
-        framesToInsert.push({
-          id: frameId,
-          version_id: versionId,
-          project_id: projectId,
-          title: titlesRaw[i] || defaultTitle,
-          media_type: "image",
-          image_path: storagePath,
-          width_px: Math.max(1, widthsRaw[i] || 1280),
-          height_px: Math.max(1, heightsRaw[i] || 800),
-          sort_order: i,
-        });
+    if (verErr) {
+      // 23505 = unique violation: another upload claimed this version number at the same time.
+      if ((verErr as { code?: string }).code === "23505") {
+        return NextResponse.json(
+          { error: "Ada upload versi lain yang baru selesai. Muat ulang lalu coba lagi.", code: "VERSION_CONFLICT" },
+          { status: 409 }
+        );
       }
-
-      const { data: insertedFrames, error: framesErr } = await admin
-        .from("design_frames")
-        .insert(framesToInsert)
-        .select("*");
-
-      if (framesErr) throw framesErr;
-
-      await admin.from("project_activity").insert({
-        project_id: projectId,
-        actor_name: check.owner.studioName || check.owner.email || "Desainer",
-        action_type: "version_uploaded",
-        metadata: { versionLabel: label, frameCount: insertedFrames?.length ?? 0 },
-      });
-
-      await broadcastReviewEvent(check.project.share_token, "version_created", {
-        version: versionRow,
-      });
-
-      return NextResponse.json(
-        { version: versionRow, frames: insertedFrames ?? [] },
-        { status: 201 }
-      );
-    } catch (innerErr) {
-      if (uploadedPaths.length > 0) {
-        await admin.storage.from("design-assets").remove(uploadedPaths);
-      }
-      await admin.from("design_versions").delete().eq("id", versionId);
-      throw innerErr;
+      throw verErr;
     }
+
+    const framesToInsert = frames.map((f, i) => ({
+      id: f.frameId,
+      version_id: versionId,
+      project_id: projectId,
+      title: (typeof f.title === "string" && f.title.trim().slice(0, 120)) || `Frame ${i + 1}`,
+      media_type: "image",
+      image_path: f.path,
+      width_px: Math.min(20000, Math.max(1, Math.round(Number(f.width) || 1280))),
+      height_px: Math.min(40000, Math.max(1, Math.round(Number(f.height) || 800))),
+      sort_order: i,
+    }));
+
+    const { data: insertedFrames, error: framesErr } = await admin
+      .from("design_frames")
+      .insert(framesToInsert)
+      .select("*");
+    if (framesErr) {
+      await admin.from("design_versions").delete().eq("id", versionId);
+      await bucket.remove(issuedPaths);
+      throw framesErr;
+    }
+
+    await admin.from("project_activity").insert({
+      project_id: projectId,
+      actor_name: check.owner.studioName || check.owner.email || "Desainer",
+      action_type: "version_uploaded",
+      metadata: { versionLabel: label, frameCount: insertedFrames?.length ?? 0 },
+    });
+
+    await broadcastReviewEvent(check.project.share_token, "version_created", {
+      version: versionRow,
+    });
+
+    return NextResponse.json({ version: versionRow, frames: insertedFrames ?? [] }, { status: 201 });
   } catch (err) {
     return handleApiError(err);
   }
