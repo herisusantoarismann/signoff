@@ -1,8 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Schibsted_Grotesk, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/providers/ToastProvider";
-import { getMetadataBaseUrl } from "@/lib/seo/review-metadata";
+import {
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_LOCALE,
+  SITE_NAME,
+  SITE_TITLE_DEFAULT,
+  getMetadataBaseUrl,
+} from "@/lib/seo";
 
 const schibstedGrotesk = Schibsted_Grotesk({
   subsets: ["latin"],
@@ -18,11 +25,18 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#F3F3EF",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export const metadata: Metadata = {
   metadataBase: getMetadataBaseUrl(),
-  title: "SignOff — Visual Review & Revision Control Built for Clean Client Sign-Off",
-  description:
-    "Pin the feedback. Lock the sign-off. Review desain, bandingkan versi sebelum-sesudah, dan kunci ACC klien tanpa login.",
+  title: SITE_TITLE_DEFAULT,
+  description: SITE_DESCRIPTION,
+  keywords: SITE_KEYWORDS,
+  applicationName: SITE_NAME,
   icons: {
     icon: [
       { url: "/brand/favicon.svg", type: "image/svg+xml" },
@@ -31,12 +45,16 @@ export const metadata: Metadata = {
     apple: "/brand/apple-touch-icon.png",
   },
   openGraph: {
-    title: "SignOff — Visual Review & Client Sign-Off",
-    description:
-      "Review desain, taruh pin revisi langsung di gambar, bandingkan v1 vs v2, dan kunci persetujuan ACC klien.",
+    title: SITE_TITLE_DEFAULT,
+    description: SITE_DESCRIPTION,
     type: "website",
-    siteName: "SignOff",
-    images: [{ url: "/brand/icon-192.png", width: 192, height: 192, alt: "SignOff" }],
+    locale: SITE_LOCALE,
+    siteName: SITE_NAME,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE_DEFAULT,
+    description: SITE_DESCRIPTION,
   },
 };
 

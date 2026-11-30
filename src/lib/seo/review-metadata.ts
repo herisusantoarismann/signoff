@@ -1,19 +1,5 @@
 import type { Metadata } from "next";
-
-export function getMetadataBaseUrl(): URL {
-  const raw =
-    process.env.NEXT_PUBLIC_APP_URL ||
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : process.env.VERCEL_URL
-        ? `https://${process.env.VERCEL_URL}`
-        : "http://localhost:3000");
-  try {
-    return new URL(raw);
-  } catch {
-    return new URL("http://localhost:3000");
-  }
-}
+import { SITE_NAME } from "./site";
 
 export interface ReviewMetadataProject {
   title: string;
@@ -28,14 +14,15 @@ export interface ReviewMetadataProject {
 export function buildReviewPageMetadata(project: ReviewMetadataProject | null): Metadata {
   if (!project || project.archived) {
     return {
-      title: "Link Review Tidak Aktif — SignOff",
+      title: `Link Review Tidak Aktif — ${SITE_NAME}`,
       description:
         "Link review ini sudah kedaluwarsa, diganti, atau diarsipkan oleh pemilik proyek.",
       robots: { index: false, follow: false },
       openGraph: {
-        title: "Link Review Tidak Aktif — SignOff",
+        title: `Link Review Tidak Aktif — ${SITE_NAME}`,
         description: "Minta link review terbaru kepada desainer Anda.",
         type: "website",
+        siteName: SITE_NAME,
       },
     };
   }
@@ -43,8 +30,8 @@ export function buildReviewPageMetadata(project: ReviewMetadataProject | null): 
   const cleanTitle = project.title.trim() || "Desain";
   const cleanStudio = project.studioName?.trim();
   const title = cleanStudio
-    ? `Review Desain: ${cleanTitle} · ${cleanStudio} — SignOff`
-    : `Review Desain: ${cleanTitle} — SignOff`;
+    ? `Review Desain: ${cleanTitle} · ${cleanStudio} — ${SITE_NAME}`
+    : `Review Desain: ${cleanTitle} — ${SITE_NAME}`;
   const description = cleanStudio
     ? `${cleanStudio} mengundang Anda untuk meninjau desain "${cleanTitle}", menaruh pin revisi, dan mengunci ACC tanpa perlu daftar akun.`
     : `Buka link ini untuk meninjau desain "${cleanTitle}", menaruh pin revisi, dan mengunci ACC tanpa perlu daftar akun.`;
@@ -57,13 +44,13 @@ export function buildReviewPageMetadata(project: ReviewMetadataProject | null): 
       title,
       description,
       type: "website",
-      siteName: "SignOff",
+      siteName: SITE_NAME,
       images: [
         {
           url: "/brand/icon-192.png",
           width: 192,
           height: 192,
-          alt: "SignOff Visual Review",
+          alt: `${SITE_NAME} Visual Review`,
         },
       ],
     },
