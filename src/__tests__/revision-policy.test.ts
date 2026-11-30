@@ -83,6 +83,9 @@ describe("revision & approval policy guard (full matrix)", () => {
 
     // Valid case-insensitive trimmed match
     expect(() => assertCanApproveVersion(base)).not.toThrow();
+    // Server agrees with the dialog: hyphen / en dash / extra spaces match an em dash name
+    expect(() => assertCanApproveVersion({ ...base, confirmName: "budi - kopikita" })).not.toThrow();
+    expect(() => assertCanApproveVersion({ ...base, confirmName: "Budi–KopiKita" })).not.toThrow();
 
     // Negative / unauthorized cases
     expect(() => assertCanApproveVersion({ ...base, actorRole: "owner" })).toThrowError(/Catat ACC/);

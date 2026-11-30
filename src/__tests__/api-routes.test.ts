@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { hashPasscode, verifyGuestToken } from "@/lib/security/guest-session";
+import { createGuestToken, hashPasscode, verifyGuestToken } from "@/lib/security/guest-session";
 
 // Shared mutable mock state used across the Supabase Admin query builder stub
 const mocks = vi.hoisted(() => ({
@@ -21,6 +21,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     storage: {
       from: () => ({
         remove: mocks.storageRemove,
+        list: async () => ({ data: [], error: null }),
       }),
     },
     from: (table: string) => {
@@ -153,6 +154,11 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
     process.env.GUEST_SESSION_SECRET = "test-guest-session-secret-32chars-minimum";
     process.env.IP_HASH_SECRET = "test-ip-secret";
     vi.clearAllMocks();
+    // Queued *Once values must not leak from one test into the next.
+    mocks.dbHandler.mockReset();
+    mocks.rpc.mockReset();
+    mocks.getReviewActor.mockReset();
+    mocks.getAuthenticatedOwner.mockReset();
     mocks.broadcastReviewEvent.mockResolvedValue(undefined);
     mocks.storageRemove.mockResolvedValue({ error: null });
   });
@@ -165,9 +171,12 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       });
       expect(res404.status).toBe(404);
 
+      // Sequence for a passcode project: project, insert attempt, IP fail count, project fail count
       mocks.dbHandler
         .mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashPasscode("0420") } })
-        .mockResolvedValueOnce({ count: 5 });
+        .mockResolvedValueOnce({ data: { id: "att-1" } })
+        .mockResolvedValueOnce({ count: 6 })
+        .mockResolvedValueOnce({ count: 6 });
       const res429 = await joinPost(
         jsonReq("http://localhost/api/review/tok-live/join", "POST", {
           guestName: "Budi",
@@ -181,21 +190,21 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
     it("rejects bad names, wrong passcodes (401 -> 429 on 5th), and issues signed HttpOnly cookie on success", async () => {
       const hashed = hashPasscode("0420");
 
-      // Empty guestName -> 400
-      mocks.dbHandler
-        .mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashed } })
-        .mockResolvedValueOnce({ count: 0 });
+      // Empty guestName -> 400, and it does not consume a passcode attempt
+      mocks.dbHandler.mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashed } });
       const badNameRes = await joinPost(
         jsonReq("http://localhost/api/review/tok-live/join", "POST", { guestName: "   " }),
         { params: Promise.resolve({ token: "tok-live" }) }
       );
       expect(badNameRes.status).toBe(400);
+      expect(mocks.dbHandler).toHaveBeenCalledTimes(1);
 
-      // Wrong passcode on 5th fail (fails=4 -> remaining=0) -> 429
+      // Wrong passcode as the 5th fail (count includes this attempt) -> remaining 0 -> 429
       mocks.dbHandler
         .mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashed } })
-        .mockResolvedValueOnce({ count: 4 })
-        .mockResolvedValueOnce({ data: null, error: null });
+        .mockResolvedValueOnce({ data: { id: "att-5" } })
+        .mockResolvedValueOnce({ count: 5 })
+        .mockResolvedValueOnce({ count: 5 });
       const lockRes = await joinPost(
         jsonReq("http://localhost/api/review/tok-live/join", "POST", {
           guestName: "Budi",
@@ -205,9 +214,11 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       );
       expect(lockRes.status).toBe(429);
 
-      // Correct passcode -> 200 + verifiable HttpOnly cookie
+      // Correct passcode -> attempt marked success, 200 + verifiable HttpOnly cookie
       mocks.dbHandler
         .mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashed } })
+        .mockResolvedValueOnce({ data: { id: "att-ok" } })
+        .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ data: null, error: null });
       const okRes = await joinPost(
@@ -222,6 +233,61 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       expect(cookie?.httpOnly).toBe(true);
       const parsed = await verifyGuestToken(cookie!.value);
       expect(parsed?.guestName).toBe("Budi");
+      const successUpdate = mocks.dbHandler.mock.calls.find(
+        ([state]) => state.table === "join_attempts" && state.op === "update"
+      );
+      expect(successUpdate?.[0].payload).toEqual({ success: true });
+      expect(successUpdate?.[0].filters.id).toBe("att-ok");
+    });
+
+    it("records the attempt BEFORE counting (no parallel burst bypass) and caps fails per project across IPs", async () => {
+      const hashed = hashPasscode("0420");
+      // This IP is fresh (1 fail) but the project already has 51 fails from other IPs -> 429
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: { ...baseProject, passcode_hash: hashed } })
+        .mockResolvedValueOnce({ data: { id: "att-x" } })
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 51 });
+      const res = await joinPost(
+        jsonReq("http://localhost/api/review/tok-live/join", "POST", {
+          guestName: "Budi",
+          passcode: "0420",
+        }),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(res.status).toBe(429);
+
+      const calls = mocks.dbHandler.mock.calls.map(([state]) => state);
+      const insertIdx = calls.findIndex((s) => s.table === "join_attempts" && s.op === "insert");
+      const firstCountIdx = calls.findIndex((s) => s.table === "join_attempts" && s.head);
+      expect(insertIdx).toBeGreaterThan(-1);
+      expect(insertIdx).toBeLessThan(firstCountIdx);
+      expect(calls[insertIdx].payload).toMatchObject({ success: false });
+    });
+
+    it("keeps the same guestId when a guest re-joins to change their name", async () => {
+      const existing = await createGuestToken({
+        projectId: "proj-1",
+        shareToken: "tok-live",
+        guestId: "guest-keep-1",
+        guestName: "Budi",
+      });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: baseProject })
+        .mockResolvedValueOnce({ data: null, error: null });
+      const req = new NextRequest("http://localhost/api/review/tok-live/join", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: `signoff_guest_proj-1=${existing}`,
+        },
+        body: JSON.stringify({ guestName: "Budi Santoso" }),
+      });
+      const res = await joinPost(req, { params: Promise.resolve({ token: "tok-live" }) });
+      expect(res.status).toBe(200);
+      const parsed = await verifyGuestToken(res.cookies.get("signoff_guest_proj-1")!.value);
+      expect(parsed?.guestId).toBe("guest-keep-1");
+      expect(parsed?.guestName).toBe("Budi Santoso");
     });
   });
 
@@ -268,6 +334,8 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       mocks.rpc.mockResolvedValueOnce({ data: [{ pin_id: "pin-draft-1" }], error: null });
       mocks.dbHandler
         .mockResolvedValueOnce({ data: baseProject })
+        .mockResolvedValueOnce({ count: 0 }) // guest flood check: pins in last minute
+        .mockResolvedValueOnce({ count: 0 }) // guest flood check: comments in last minute
         .mockResolvedValueOnce({ data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" } })
         .mockResolvedValueOnce({ data: inReviewV2 })
         .mockResolvedValueOnce({
@@ -289,6 +357,7 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
           yNorm: 99999,
           category: "unknown-hijack",
           body: "Draft comment",
+          clientMeta: { viewport: "Mobile 390×844", injected: "x".repeat(50_000) },
         }),
         { params: Promise.resolve({ token: "tok-live" }) }
       );
@@ -301,10 +370,45 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
           p_y_norm: 1,
           p_category: "general",
           p_submitted_at: null,
+          // Unknown clientMeta keys are dropped, only the viewport snapshot is stored
+          p_client_meta: { viewport: "Mobile 390×844" },
         })
       );
       // Drafts MUST NEVER broadcast!
       expect(mocks.broadcastReviewEvent).not.toHaveBeenCalled();
+
+      // Over-long comment -> 400 before any write
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler.mockResolvedValueOnce({ data: baseProject });
+      const tooLong = await pinsPost(
+        jsonReq("http://localhost/api/review/tok-live/pins", "POST", {
+          frameId: "frame-1",
+          xNorm: 0.5,
+          yNorm: 0.5,
+          body: "a".repeat(2001),
+        }),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(tooLong.status).toBe(400);
+
+      // Flooding guest (20 writes in the last minute) -> 429, no pin created
+      mocks.rpc.mockClear();
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: baseProject })
+        .mockResolvedValueOnce({ count: 15 })
+        .mockResolvedValueOnce({ count: 5 });
+      const flood = await pinsPost(
+        jsonReq("http://localhost/api/review/tok-live/pins", "POST", {
+          frameId: "frame-1",
+          xNorm: 0.5,
+          yNorm: 0.5,
+          body: "spam",
+        }),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(flood.status).toBe(429);
+      expect(mocks.rpc).not.toHaveBeenCalled();
     });
 
     it("submits owner pins immediately with broadcast and returns submittedCount: 0 when client has no drafts", async () => {
@@ -347,7 +451,7 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         { params: Promise.resolve({ token: "tok-live" }) }
       );
       expect(emptySubmit.status).toBe(200);
-      expect(await emptySubmit.json()).toEqual({ submittedCount: 0, byVersion: {} });
+      expect(await emptySubmit.json()).toMatchObject({ submittedCount: 0, byVersion: {} });
     });
   });
 
@@ -490,6 +594,61 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         "version_approved",
         expect.any(Object)
       );
+      const approveUpdate = mocks.dbHandler.mock.calls.find(
+        ([state]) => state.table === "design_versions" && state.op === "update"
+      );
+      expect(approveUpdate?.[0].filters).toMatchObject({ id: "ver-2", status: "in_review" });
+
+      // Double click / concurrent approve: the guarded UPDATE matches no row -> 409, no broadcast
+      mocks.broadcastReviewEvent.mockClear();
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: baseProject })
+        .mockResolvedValueOnce({ data: [inReviewV2, v1] })
+        .mockResolvedValueOnce({ data: null, error: null });
+      const doubleAcc = await approvePost(
+        jsonReq("http://localhost/api/review/tok-live/versions/ver-2/approve", "POST", {
+          confirmName: "Budi",
+          agreed: true,
+        }),
+        { params: Promise.resolve({ token: "tok-live", versionId: "ver-2" }) }
+      );
+      expect(doubleAcc.status).toBe(409);
+      expect(mocks.broadcastReviewEvent).not.toHaveBeenCalled();
+    });
+
+    it("submits drafts on open versions and skips (not fails) drafts on a version approved meanwhile", async () => {
+      const approvedV1 = { ...inReviewV2, id: "ver-1", version_number: 1, label: "v1", status: "approved" };
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: baseProject })
+        .mockResolvedValueOnce({
+          data: [
+            { id: "d-old", design_frames: { version_id: "ver-1" } },
+            { id: "d-new", design_frames: { version_id: "ver-2" } },
+          ],
+        })
+        .mockResolvedValueOnce({ data: [approvedV1, inReviewV2] })
+        .mockResolvedValueOnce({ data: [{ id: "d-new" }], error: null }) // guarded update
+        .mockResolvedValueOnce({ data: [{ id: "d-new", pin_number: 3 }] })
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: null, error: null }); // activity
+      const res = await submitPost(
+        jsonReq("http://localhost/api/review/tok-live/pins/submit", "POST", {}),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        submittedCount: 1,
+        byVersion: { v2: 1 },
+        skippedByVersion: { v1: 1 },
+      });
+      const update = mocks.dbHandler.mock.calls.find(
+        ([state]) => state.table === "pins" && state.op === "update"
+      );
+      expect(update?.[0].inFilters.id).toEqual(["d-new"]);
+      expect(update?.[0].isNullFilters).toContain("submitted_at");
+      expect(mocks.broadcastReviewEvent).toHaveBeenCalledTimes(1);
     });
 
     it("refuses project delete without exact title match (400) and cleans storage before DB delete on match", async () => {
