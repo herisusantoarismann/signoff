@@ -4,6 +4,7 @@ import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanMutateReview } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
+import { assertGuestNotFlooding, cleanCommentBody } from "@/lib/security/input-limits";
 import type { DesignVersionRecord } from "@/lib/domain/types";
 
 export async function POST(
@@ -19,9 +20,9 @@ export async function POST(
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Payload JSON tidak valid." }, { status: 400 });
     }
-    const commentText = typeof body.body === "string" ? body.body.trim() : "";
-    if (!commentText) {
-      return NextResponse.json({ error: "Komentar tidak boleh kosong." }, { status: 400 });
+    const commentText = cleanCommentBody(body.body);
+    if (ctx.actor.role === "client" && ctx.actor.guestId) {
+      await assertGuestNotFlooding(ctx.project.id, ctx.actor.guestId);
     }
 
     const admin = createAdminSupabaseClient();

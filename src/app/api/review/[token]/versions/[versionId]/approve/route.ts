@@ -63,10 +63,18 @@ export async function POST(
         approval_method: "client_link",
       })
       .eq("id", versionId)
+      // Atomic guard: only flips a version that is still in review (no double approval).
+      .eq("status", "in_review")
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!updated) {
+      return NextResponse.json(
+        { error: "Versi ini sudah tidak menunggu review. Muat ulang halaman.", code: "VERSION_NOT_IN_REVIEW" },
+        { status: 409 }
+      );
+    }
 
     await admin.from("project_activity").insert({
       project_id: ctx.project.id,

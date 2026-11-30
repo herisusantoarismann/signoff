@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const rawName = typeof body.studio_name === "string" ? body.studio_name.trim() : "";
     if (rawName.length > 60) {
       return NextResponse.json(

@@ -46,28 +46,56 @@ export async function POST(
       ((versions ?? []) as DesignVersionRecord[]).map((v) => [v.id, v])
     );
 
-    for (const v of versionMap.values()) {
-      assertCanCreatePin({ project: ctx.project, version: v, actorRole: "client" });
+    const versionIdOf = (d: (typeof drafts)[number]) =>
+      (d.design_frames as { version_id: string }).version_id;
+
+    // Drafts on a version that got approved meanwhile can never be submitted. Skip and report
+    // them instead of failing the whole batch (otherwise one stale draft blocks all others).
+    // An archived project still blocks everything (assertCanCreatePin throws).
+    const sendable: typeof drafts = [];
+    const skippedByVersion: Record<string, number> = {};
+    for (const d of drafts) {
+      const v = versionMap.get(versionIdOf(d));
+      if (!v) continue;
+      try {
+        assertCanCreatePin({ project: ctx.project, version: v, actorRole: "client" });
+        sendable.push(d);
+      } catch (err) {
+        if (ctx.project.archived_at) throw err;
+        skippedByVersion[v.label] = (skippedByVersion[v.label] ?? 0) + 1;
+      }
     }
 
-    const draftIds = drafts.map((d) => d.id);
+    if (sendable.length === 0) {
+      return NextResponse.json({ submittedCount: 0, byVersion: {}, skippedByVersion });
+    }
+
+    const draftIds = sendable.map((d) => d.id);
     const now = new Date().toISOString();
 
-    const { error: updErr } = await admin
+    // Only rows still unsent are flipped, so a double submit sends each pin once.
+    const { data: flipped, error: updErr } = await admin
       .from("pins")
       .update({ submitted_at: now })
-      .in("id", draftIds);
+      .in("id", draftIds)
+      .is("submitted_at", null)
+      .select("id");
     if (updErr) throw updErr;
+    const flippedIds = new Set(((flipped ?? []) as { id: string }[]).map((r) => r.id));
+    const submittedIds = draftIds.filter((id) => flippedIds.has(id));
+    if (submittedIds.length === 0) {
+      return NextResponse.json({ submittedCount: 0, byVersion: {}, skippedByVersion });
+    }
 
     const [{ data: updatedPins }, { data: comments }] = await Promise.all([
-      admin.from("pins").select("*").in("id", draftIds),
-      admin.from("pin_comments").select("*").in("pin_id", draftIds),
+      admin.from("pins").select("*").in("id", submittedIds),
+      admin.from("pin_comments").select("*").in("pin_id", submittedIds),
     ]);
 
     const byVersion: Record<string, number> = {};
-    for (const d of drafts) {
-      const vid = (d.design_frames as { version_id: string }).version_id;
-      const lbl = versionMap.get(vid)?.label ?? "v1";
+    for (const d of sendable) {
+      if (!flippedIds.has(d.id)) continue;
+      const lbl = versionMap.get(versionIdOf(d))?.label ?? "v1";
       byVersion[lbl] = (byVersion[lbl] ?? 0) + 1;
     }
 
@@ -75,7 +103,7 @@ export async function POST(
       project_id: ctx.project.id,
       actor_name: ctx.actor.name,
       action_type: "feedback_submitted",
-      metadata: { count: draftIds.length, byVersion },
+      metadata: { count: submittedIds.length, byVersion },
     });
 
     for (const p of updatedPins ?? []) {
@@ -88,8 +116,9 @@ export async function POST(
     }
 
     return NextResponse.json({
-      submittedCount: draftIds.length,
+      submittedCount: submittedIds.length,
       byVersion,
+      skippedByVersion,
       submittedAt: now,
     });
   } catch (err) {

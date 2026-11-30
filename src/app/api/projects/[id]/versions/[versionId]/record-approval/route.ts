@@ -19,8 +19,9 @@ export async function POST(
     const check = await requireOwnerProject(projectId);
     if ("response" in check) return check.response;
 
-    const body = await req.json();
-    const clientName = typeof body.clientName === "string" ? body.clientName.trim() : "";
+    const body = await req.json().catch(() => ({}));
+    const clientName =
+      typeof body.clientName === "string" ? body.clientName.trim().slice(0, 60) : "";
     const source: ApprovalSource = ALLOWED_SOURCES.has(body.source) ? body.source : "whatsapp";
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 240) : null;
 
@@ -63,10 +64,18 @@ export async function POST(
         approval_note: note,
       })
       .eq("id", versionId)
+      // Atomic guard: only flips a version that is still in review (no double approval).
+      .eq("status", "in_review")
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!updated) {
+      return NextResponse.json(
+        { error: "Versi ini sudah tidak menunggu review. Muat ulang halaman.", code: "VERSION_NOT_IN_REVIEW" },
+        { status: 409 }
+      );
+    }
 
     await admin.from("project_activity").insert({
       project_id: projectId,

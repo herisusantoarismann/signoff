@@ -73,13 +73,25 @@ export async function PATCH(
     }
 
     if (body.review_due_at !== undefined) {
-      updates.review_due_at = body.review_due_at || null;
+      if (body.review_due_at === null || body.review_due_at === "") {
+        updates.review_due_at = null;
+      } else {
+        const due = new Date(String(body.review_due_at));
+        if (Number.isNaN(due.getTime())) {
+          return NextResponse.json({ error: "Tanggal tenggat tidak valid." }, { status: 400 });
+        }
+        updates.review_due_at = due.toISOString();
+      }
     }
 
     let archiveToggledTo: boolean | null = null;
     if (typeof body.archived === "boolean") {
       updates.archived_at = body.archived ? new Date().toISOString() : null;
       archiveToggledTo = body.archived;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ error: "Tidak ada perubahan yang dikirim." }, { status: 400 });
     }
 
     const admin = createAdminSupabaseClient();

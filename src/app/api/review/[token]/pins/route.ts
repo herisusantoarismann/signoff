@@ -5,6 +5,11 @@ import { clamp01 } from "@/lib/canvas/coordinates";
 import { assertCanCreatePin } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
+import {
+  assertGuestNotFlooding,
+  cleanCommentBody,
+  sanitizeClientMeta,
+} from "@/lib/security/input-limits";
 import type { DesignVersionRecord, PinCategory, PinCommentRecord, PinKind } from "@/lib/domain/types";
 
 const ALLOWED_CATS = new Set<PinCategory>(["copy", "layout", "visual", "bug", "general"]);
@@ -25,13 +30,15 @@ export async function POST(
     const frameId = typeof body.frameId === "string" ? body.frameId : "";
     const kind: PinKind = body.kind === "box" ? "box" : "point";
     const category: PinCategory = ALLOWED_CATS.has(body.category) ? body.category : "general";
-    const commentBody = typeof body.body === "string" ? body.body.trim() : "";
-
-    if (!frameId || !commentBody) {
+    if (!frameId || typeof body.body !== "string" || !body.body.trim()) {
       return NextResponse.json(
         { error: "Frame dan isi komentar wajib diisi." },
         { status: 400 }
       );
+    }
+    const commentBody = cleanCommentBody(body.body);
+    if (ctx.actor.role === "client" && ctx.actor.guestId) {
+      await assertGuestNotFlooding(ctx.project.id, ctx.actor.guestId);
     }
 
     const admin = createAdminSupabaseClient();
@@ -73,7 +80,7 @@ export async function POST(
       p_y_norm: yNorm,
       p_w_norm: wNorm,
       p_h_norm: hNorm,
-      p_client_meta: body.clientMeta ?? null,
+      p_client_meta: sanitizeClientMeta(body.clientMeta),
       p_author_name: ctx.actor.name,
       p_author_role: ctx.actor.role,
       p_author_session_id: ctx.actor.guestId ?? null,

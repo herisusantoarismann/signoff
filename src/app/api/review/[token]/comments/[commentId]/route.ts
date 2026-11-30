@@ -4,6 +4,7 @@ import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanMutateReview } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
+import { cleanCommentBody } from "@/lib/security/input-limits";
 import type { DesignVersionRecord } from "@/lib/domain/types";
 
 async function loadCommentContext(projectId: string, commentId: string) {
@@ -74,10 +75,13 @@ export async function PATCH(
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Payload JSON tidak valid." }, { status: 400 });
     }
-    const text = typeof body.body === "string" ? body.body.trim() : "";
-    if (!text) {
-      return NextResponse.json({ error: "Isi komentar tidak boleh kosong." }, { status: 400 });
+    if (loaded.comment.deleted_at) {
+      return NextResponse.json(
+        { error: "Komentar yang sudah dihapus tidak bisa diedit." },
+        { status: 409 }
+      );
     }
+    const text = cleanCommentBody(body.body);
 
     const admin = createAdminSupabaseClient();
     const { data: updated, error } = await admin
