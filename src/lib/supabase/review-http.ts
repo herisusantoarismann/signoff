@@ -4,10 +4,9 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getReviewActor } from "@/lib/security/actor";
 import type { ProjectRecord, ReviewActor } from "@/lib/domain/types";
 
-export async function requireReviewContext(token: string): Promise<
-  | { project: ProjectRecord; actor: ReviewActor }
-  | { response: NextResponse }
-> {
+export async function requireReviewContext(
+  token: string
+): Promise<{ project: ProjectRecord; actor: ReviewActor } | { response: NextResponse }> {
   const admin = createAdminSupabaseClient();
   const { data: project } = await admin
     .from("projects")

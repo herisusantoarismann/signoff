@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { loadBrowserSupabaseClient, type BrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import type { ConnectionState } from "@/components/atoms/ConnectionBanner";
 import type { PresenceMember } from "@/components/atoms/PresenceAvatars";
 import type { ReviewActor } from "@/lib/domain/types";
@@ -15,6 +15,7 @@ export const REVIEW_SIGNAL_EVENTS = [
   "comment_updated",
   "version_created",
   "version_approved",
+  "version_updated",
   "frames_updated",
   "project_archived",
 ] as const;
@@ -64,10 +65,21 @@ export function useReviewRealtime(params: {
       }, DEBOUNCE_MS);
     };
 
-    const onOffline = () => setConnectionState("offline");
+    // "Tersambung lagi" shows briefly after reconnecting. Cancel that if the connection drops
+    // again meanwhile, otherwise the banner would claim "connected" while offline.
+    let restoredTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearRestored = () => {
+      if (restoredTimer) clearTimeout(restoredTimer);
+      restoredTimer = null;
+    };
+    const onOffline = () => {
+      clearRestored();
+      setConnectionState("offline");
+    };
     const onOnline = () => {
+      clearRestored();
       setConnectionState("restored");
-      setTimeout(() => setConnectionState("connected"), 3000);
+      restoredTimer = setTimeout(() => setConnectionState("connected"), 3000);
       schedule("resync");
     };
     const onVisible = () => {
@@ -77,10 +89,11 @@ export function useReviewRealtime(params: {
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisible);
 
-    const supabase = createBrowserSupabaseClient();
     let removeChannel: (() => void) | null = null;
+    let disposed = false;
 
-    if (supabase) {
+    // The SDK loads after the page is on screen; realtime is an enhancement on top of it.
+    const connect = (supabase: BrowserSupabaseClient) => {
       const channel = supabase.channel(`review:${shareToken}`, {
         config: { presence: { key: presenceKey } },
       });
@@ -118,12 +131,20 @@ export function useReviewRealtime(params: {
       removeChannel = () => {
         void supabase.removeChannel(channel);
       };
-    }
+    };
+
+    void loadBrowserSupabaseClient()
+      .then((supabase) => {
+        if (supabase && !disposed) connect(supabase);
+      })
+      .catch(() => setConnectionState("reconnecting"));
 
     return () => {
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
+      disposed = true;
+      clearRestored();
       if (timerRef.current) clearTimeout(timerRef.current);
       removeChannel?.();
     };

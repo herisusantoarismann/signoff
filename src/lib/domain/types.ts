@@ -71,6 +71,8 @@ export interface DesignFrameRecord {
   media_type: "image" | "pdf_page" | "video";
   image_path: string;
   signed_url?: string;
+  /** Signed URL of the small preview (frame rail); absent for frames uploaded without one. */
+  thumb_url?: string;
   width_px: number;
   height_px: number;
   frame_meta: Record<string, unknown> | null;
@@ -162,6 +164,18 @@ export const PIN_CATEGORY_LABELS: Record<PinCategory, string> = {
 
 export const PIN_STATUS_LABELS: Record<PinStatus, string> = {
   open: "Open",
-  in_progress: "In Progress",
-  resolved: "Resolved",
+  in_progress: "Dikerjakan",
+  resolved: "Selesai",
 };
+
+export const APPROVAL_SOURCE_LABELS: Record<ApprovalSource, string> = {
+  whatsapp: "WhatsApp",
+  email: "Email",
+  meeting: "Meeting",
+  other: "Lainnya",
+};
+
+/** Label for a stored approval source; unknown or missing values read as "Lainnya". */
+export function approvalSourceLabel(source: unknown): string {
+  return APPROVAL_SOURCE_LABELS[source as ApprovalSource] ?? APPROVAL_SOURCE_LABELS.other;
+}

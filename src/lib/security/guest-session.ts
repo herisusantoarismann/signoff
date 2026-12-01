@@ -30,7 +30,10 @@ export function guestCookieName(projectId: string): string {
 
 export function validateGuestName(raw: string): string | null {
   if (typeof raw !== "string") return null;
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (cleaned.length < 1 || cleaned.length > 40) return null;
   return cleaned;
 }
@@ -62,7 +65,10 @@ export function verifyPasscode(pin: string, storedHash: string): boolean {
 }
 
 export function hashClientIp(ip: string): string {
-  return crypto.createHmac("sha256", getIpHashSecret()).update(ip || "unknown").digest("hex");
+  return crypto
+    .createHmac("sha256", getIpHashSecret())
+    .update(ip || "unknown")
+    .digest("hex");
 }
 
 export function generateShareToken(): string {

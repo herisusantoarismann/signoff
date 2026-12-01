@@ -7,10 +7,7 @@ import type { ProjectRecord } from "@/lib/domain/types";
 
 export function handleApiError(err: unknown) {
   if (err instanceof PolicyError) {
-    return NextResponse.json(
-      { error: err.message, code: err.code },
-      { status: err.status }
-    );
+    return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
   }
   // Never echo raw database/library errors to the browser; log them server-side instead.
   console.error("[api] unexpected error", err);

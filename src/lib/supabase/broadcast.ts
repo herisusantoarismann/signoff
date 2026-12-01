@@ -10,6 +10,7 @@ export type ReviewBroadcastEvent =
   | "comment_updated"
   | "version_created"
   | "version_approved"
+  | "version_updated"
   | "frames_updated"
   | "project_archived";
 

@@ -10,7 +10,9 @@ export const ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000;
  * They sit in `projects/{projectId}/versions/{versionId}/` where `versionId` has no
  * `design_versions` row. Only files older than 24 hours are removed.
  */
-export async function cleanupOrphanUploads(now = Date.now()): Promise<{ removed: number; scannedProjects: number }> {
+export async function cleanupOrphanUploads(
+  now = Date.now()
+): Promise<{ removed: number; scannedProjects: number }> {
   const admin = createAdminSupabaseClient();
   const bucket = admin.storage.from("design-assets");
 

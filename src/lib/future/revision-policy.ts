@@ -1,9 +1,10 @@
 import { confirmNameMatches } from "@/lib/utils/names";
-import type {
-  ActorRole,
-  ApprovalSource,
-  DesignVersionRecord,
-  ProjectRecord,
+import {
+  approvalSourceLabel,
+  type ActorRole,
+  type ApprovalSource,
+  type DesignVersionRecord,
+  type ProjectRecord,
 } from "@/lib/domain/types";
 
 export class PolicyError extends Error {
@@ -30,11 +31,7 @@ export interface RevisionPolicyContext {
  */
 export function assertCanCreatePin(ctx: RevisionPolicyContext): void {
   if (ctx.project.archived_at) {
-    throw new PolicyError(
-      "PROJECT_ARCHIVED",
-      "Proyek ini sudah diarsip, review ditutup.",
-      409
-    );
+    throw new PolicyError("PROJECT_ARCHIVED", "Proyek ini sudah diarsip, review ditutup.", 409);
   }
   if (ctx.version.status === "approved") {
     throw new PolicyError(
@@ -71,11 +68,7 @@ export function assertCanApproveVersion(ctx: ApproveVersionContext): void {
     throw new PolicyError("PROJECT_ARCHIVED", "Proyek ini sudah diarsip.", 409);
   }
   if (ctx.targetVersion.id !== ctx.latestVersion.id) {
-    throw new PolicyError(
-      "NOT_LATEST_VERSION",
-      "Hanya versi terbaru yang dapat disetujui.",
-      409
-    );
+    throw new PolicyError("NOT_LATEST_VERSION", "Hanya versi terbaru yang dapat disetujui.", 409);
   }
   if (ctx.targetVersion.status !== "in_review") {
     throw new PolicyError(
@@ -117,7 +110,11 @@ export function assertCanRecordApproval(ctx: RecordApprovalContext): void {
     throw new PolicyError("PROJECT_ARCHIVED", "Proyek ini sudah diarsip.", 409);
   }
   if (ctx.targetVersion.id !== ctx.latestVersion.id) {
-    throw new PolicyError("NOT_LATEST_VERSION", "Hanya versi terbaru yang dapat dicatat ACC-nya.", 409);
+    throw new PolicyError(
+      "NOT_LATEST_VERSION",
+      "Hanya versi terbaru yang dapat dicatat ACC-nya.",
+      409
+    );
   }
   if (ctx.targetVersion.status !== "in_review") {
     throw new PolicyError(
@@ -138,17 +135,10 @@ export function buildApprovalStatement(params: {
   return `Saya (${params.actorName.trim()}) menyetujui desain ${params.versionLabel} sebagai versi final.`;
 }
 
-const SOURCE_LABELS: Record<ApprovalSource, string> = {
-  whatsapp: "WhatsApp",
-  email: "Email",
-  meeting: "Meeting",
-  other: "Lainnya",
-};
-
 export function buildOwnerRecordedStatement(params: {
   ownerName: string;
   clientName: string;
   source: ApprovalSource;
 }): string {
-  return `Dicatat oleh ${params.ownerName.trim()} berdasarkan ACC dari ${params.clientName.trim()} via ${SOURCE_LABELS[params.source]}.`;
+  return `Dicatat oleh ${params.ownerName.trim()} berdasarkan ACC dari ${params.clientName.trim()} via ${approvalSourceLabel(params.source)}.`;
 }

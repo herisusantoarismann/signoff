@@ -39,7 +39,10 @@ export function formatRelativeTime(iso: string, now = new Date()): string {
   return formatIndonesianDateTime(date);
 }
 
-export function getDeadlineState(dueAt: string | null, now = new Date()): "none" | "upcoming" | "soon" | "past" {
+export function getDeadlineState(
+  dueAt: string | null,
+  now = new Date()
+): "none" | "upcoming" | "soon" | "past" {
   if (!dueAt) return "none";
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) return "none";

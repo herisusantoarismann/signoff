@@ -1,0 +1,59 @@
+import {
+  PIN_STATUS_LABELS,
+  approvalSourceLabel,
+  type PinStatus,
+  type ProjectActivityRecord,
+} from "@/lib/domain/types";
+
+/**
+ * Human sentence for a timeline entry (without the actor name), e.g. "menandai Pin #3 selesai".
+ * Unknown types fall back to a readable form of the code instead of the raw snake_case.
+ */
+export function describeActivity(
+  act: Pick<ProjectActivityRecord, "action_type" | "metadata">
+): string {
+  const m = (act.metadata ?? {}) as Record<string, unknown>;
+  const pin = typeof m.pinNumber === "number" ? ` Pin #${m.pinNumber}` : " pin";
+  const version = typeof m.versionLabel === "string" ? ` ${m.versionLabel}` : "";
+
+  switch (act.action_type) {
+    case "version_uploaded": {
+      const frames = typeof m.frameCount === "number" ? ` (${m.frameCount} frame)` : "";
+      return `mengunggah versi${version}${frames}`;
+    }
+    case "pin_created":
+      return `menambahkan${pin}`;
+    case "feedback_submitted": {
+      const count = typeof m.count === "number" ? `${m.count} ` : "";
+      return `mengirim ${count}feedback`;
+    }
+    case "pin_status_changed": {
+      const label = PIN_STATUS_LABELS[m.status as PinStatus];
+      return label ? `mengubah status${pin} jadi ${label}` : `mengubah status${pin}`;
+    }
+    case "pin_resolved":
+      return `menandai${pin} selesai`;
+    case "pin_deleted":
+      return `menghapus${pin}`;
+    case "comment_added":
+      return `membalas di${pin}`;
+    case "comment_deleted":
+      return "menghapus komentar";
+    case "changes_requested":
+      return `meminta revisi${version}`;
+    case "version_approved":
+      if (m.approvalMethod === "owner_recorded") {
+        const via = typeof m.source === "string" ? ` via ${approvalSourceLabel(m.source)}` : "";
+        return `mencatat ACC${version}${via}`;
+      }
+      return `menyetujui (ACC)${version}`;
+    case "share_token_rotated":
+      return "membuat link review baru";
+    case "project_archived":
+      return "mengarsipkan proyek";
+    case "project_unarchived":
+      return "mengembalikan proyek dari arsip";
+    default:
+      return String(act.action_type).replaceAll("_", " ");
+  }
+}

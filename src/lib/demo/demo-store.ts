@@ -1,9 +1,12 @@
 import {
   assertCanApproveVersion,
   assertCanCreatePin,
+  assertCanRecordApproval,
   buildApprovalStatement,
+  buildOwnerRecordedStatement,
 } from "@/lib/future/revision-policy";
 import type {
+  ApprovalSource,
   DesignFrameRecord,
   DesignVersionRecord,
   PinCommentRecord,
@@ -57,7 +60,8 @@ export function createInitialDemoBundle(role: "client" | "owner" = "client"): Re
       version_number: 2,
       round_number: 2,
       label: "v2",
-      notes: "• Kontras tombol CTA utama diperkuat\n• Menambahkan badge promo 20% dan QRIS instan di checkout",
+      notes:
+        "• Kontras tombol CTA utama diperkuat\n• Menambahkan badge promo 20% dan QRIS instan di checkout",
       status: "in_review",
       approved_by_name: null,
       approved_at: null,
@@ -274,6 +278,26 @@ export function createInitialDemoBundle(role: "client" | "owner" = "client"): Re
 
 let inMemoryFallbackBundle: ReviewBundle | null = null;
 
+/**
+ * Versions uploaded inside the demo keep their images as blob: URLs (nothing leaves the
+ * browser). Those URLs die with the page, so on reload such versions are removed again.
+ */
+function dropDeadDemoUploads(bundle: ReviewBundle): ReviewBundle {
+  const deadFrames = new Set(
+    bundle.frames.filter((f) => f.image_path.startsWith("blob:")).map((f) => f.id)
+  );
+  if (deadFrames.size === 0) return bundle;
+  const deadVersions = new Set(
+    bundle.frames.filter((f) => deadFrames.has(f.id)).map((f) => f.version_id)
+  );
+  return {
+    ...bundle,
+    versions: bundle.versions.filter((v) => !deadVersions.has(v.id)),
+    frames: bundle.frames.filter((f) => !deadVersions.has(f.version_id)),
+    pins: bundle.pins.filter((p) => !deadFrames.has(p.frame_id)),
+  };
+}
+
 function stripActor(bundle: ReviewBundle): Omit<ReviewBundle, "actor"> {
   const { actor: _actor, ...rest } = bundle;
   void _actor;
@@ -295,11 +319,11 @@ export function loadDemoBundle(role: "client" | "owner"): ReviewBundle {
           Array.isArray(parsed.frames) &&
           Array.isArray(parsed.pins)
         ) {
-          return {
+          return dropDeadDemoUploads({
             ...(parsed as Omit<ReviewBundle, "actor">),
             activities: Array.isArray(parsed.activities) ? parsed.activities : fresh.activities,
             actor: fresh.actor,
-          };
+          });
         }
       }
     }
@@ -386,8 +410,7 @@ export function demoCreatePin(
     actorRole: bundle.actor.role,
   });
 
-  const nextNum =
-    bundle.pins.reduce((max, p) => Math.max(max, p.pin_number), 0) + 1;
+  const nextNum = bundle.pins.reduce((max, p) => Math.max(max, p.pin_number), 0) + 1;
   const now = new Date().toISOString();
   const pinId = `demo-pin-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
   const sessionId = bundle.actor.guestId ?? bundle.actor.ownerId ?? "demo-actor";
@@ -455,9 +478,7 @@ export function demoSubmitDrafts(bundle: ReviewBundle): {
   const now = new Date().toISOString();
   const nextBundle: ReviewBundle = {
     ...bundle,
-    pins: bundle.pins.map((p) =>
-      p.submitted_at === null ? { ...p, submitted_at: now } : p
-    ),
+    pins: bundle.pins.map((p) => (p.submitted_at === null ? { ...p, submitted_at: now } : p)),
   };
   saveAndBroadcastDemoBundle(nextBundle);
   return { bundle: nextBundle, submittedCount: drafts.length };
@@ -485,11 +506,7 @@ export function demoDeletePin(bundle: ReviewBundle, pinId: string): ReviewBundle
   return nextBundle;
 }
 
-export function demoAddReply(
-  bundle: ReviewBundle,
-  pinId: string,
-  body: string
-): ReviewBundle {
+export function demoAddReply(bundle: ReviewBundle, pinId: string, body: string): ReviewBundle {
   const now = new Date().toISOString();
   const sessionId = bundle.actor.guestId ?? bundle.actor.ownerId ?? "demo-actor";
   const reply: PinCommentRecord = {
@@ -506,9 +523,7 @@ export function demoAddReply(
   };
   const nextBundle: ReviewBundle = {
     ...bundle,
-    pins: bundle.pins.map((p) =>
-      p.id === pinId ? { ...p, comments: [...p.comments, reply] } : p
-    ),
+    pins: bundle.pins.map((p) => (p.id === pinId ? { ...p, comments: [...p.comments, reply] } : p)),
   };
   saveAndBroadcastDemoBundle(nextBundle);
   return nextBundle;
@@ -524,19 +539,14 @@ export function demoEditComment(
     ...bundle,
     pins: bundle.pins.map((p) => ({
       ...p,
-      comments: p.comments.map((c) =>
-        c.id === commentId ? { ...c, body, edited_at: now } : c
-      ),
+      comments: p.comments.map((c) => (c.id === commentId ? { ...c, body, edited_at: now } : c)),
     })),
   };
   saveAndBroadcastDemoBundle(nextBundle);
   return nextBundle;
 }
 
-export function demoDeleteComment(
-  bundle: ReviewBundle,
-  commentId: string
-): ReviewBundle {
+export function demoDeleteComment(bundle: ReviewBundle, commentId: string): ReviewBundle {
   const nextBundle: ReviewBundle = {
     ...bundle,
     pins: bundle.pins.map((p) => ({
@@ -553,9 +563,7 @@ export function demoApproveVersion(
   versionId: string,
   confirmName: string
 ): ReviewBundle {
-  const sorted = [...bundle.versions].sort(
-    (a, b) => a.version_number - b.version_number
-  );
+  const sorted = [...bundle.versions].sort((a, b) => a.version_number - b.version_number);
   const latestVersion = sorted[sorted.length - 1];
   const targetVersion = sorted.find((v) => v.id === versionId);
   if (!latestVersion || !targetVersion) {
@@ -597,4 +605,151 @@ export function demoApproveVersion(
   };
   saveAndBroadcastDemoBundle(nextBundle);
   return nextBundle;
+}
+
+// ---------- Owner actions in the demo (the "Sebagai Desainer" view) ----------
+
+function latestOf(bundle: ReviewBundle): DesignVersionRecord {
+  return [...bundle.versions].sort((a, b) => b.version_number - a.version_number)[0];
+}
+
+/** Owner records an approval the client gave elsewhere (same rules as the real API). */
+export function demoRecordApproval(
+  bundle: ReviewBundle,
+  versionId: string,
+  data: { clientName: string; source: ApprovalSource; note: string }
+): ReviewBundle {
+  const latestVersion = latestOf(bundle);
+  const targetVersion = bundle.versions.find((v) => v.id === versionId);
+  if (!latestVersion || !targetVersion) throw new Error("Versi tidak ditemukan.");
+  const clientName = data.clientName.trim().slice(0, 60);
+  assertCanRecordApproval({
+    project: getDemoPolicyProject(bundle),
+    latestVersion,
+    targetVersion,
+    actorRole: "owner",
+    clientName,
+    source: data.source,
+  });
+  const next: ReviewBundle = {
+    ...bundle,
+    versions: bundle.versions.map((v) =>
+      v.id === versionId
+        ? {
+            ...v,
+            status: "approved",
+            approved_by_name: clientName,
+            approved_at: new Date().toISOString(),
+            approval_statement: buildOwnerRecordedStatement({
+              ownerName: bundle.actor.name,
+              clientName,
+              source: data.source,
+            }),
+            approval_method: "owner_recorded",
+            approval_source: data.source,
+            approval_note: data.note.trim().slice(0, 240) || null,
+          }
+        : v
+    ),
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+/** Owner flips the latest version between "in_review" and "changes_requested". */
+export function demoSwitchVersionStatus(
+  bundle: ReviewBundle,
+  versionId: string,
+  nextStatus: "in_review" | "changes_requested"
+): ReviewBundle {
+  const target = bundle.versions.find((v) => v.id === versionId);
+  if (!target || target.status === "approved")
+    throw new Error("Versi yang sudah di-ACC tidak bisa diubah.");
+  const next = {
+    ...bundle,
+    versions: bundle.versions.map((v) => (v.id === versionId ? { ...v, status: nextStatus } : v)),
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoRenameFrame(
+  bundle: ReviewBundle,
+  frameId: string,
+  title: string
+): ReviewBundle {
+  const clean = title.trim().slice(0, 120);
+  if (!clean) return bundle;
+  const next = {
+    ...bundle,
+    frames: bundle.frames.map((f) => (f.id === frameId ? { ...f, title: clean } : f)),
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoReorderFrames(bundle: ReviewBundle, orderedFrameIds: string[]): ReviewBundle {
+  const order = new Map(orderedFrameIds.map((id, i) => [id, i]));
+  const next = {
+    ...bundle,
+    frames: bundle.frames.map((f) =>
+      order.has(f.id) ? { ...f, sort_order: order.get(f.id)! } : f
+    ),
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+/**
+ * Owner uploads a new version in the demo. Images stay in this browser (object URLs), so the
+ * version disappears on reload (see dropDeadDemoUploads); nothing is sent anywhere.
+ */
+export function demoUploadVersion(
+  bundle: ReviewBundle,
+  input: { notes: string; frames: { file: File; title: string; width: number; height: number }[] }
+): ReviewBundle {
+  if (input.frames.length === 0) throw new Error("Pilih minimal 1 gambar.");
+  const latest = latestOf(bundle);
+  const versionNumber = (latest?.version_number ?? 0) + 1;
+  const versionId = `demo-upload-${Date.now().toString(36)}`;
+  const now = new Date().toISOString();
+  const version: DesignVersionRecord = {
+    id: versionId,
+    project_id: bundle.project.id,
+    version_number: versionNumber,
+    round_number: versionNumber - 1,
+    label: `v${versionNumber}`,
+    notes: input.notes,
+    status: "in_review",
+    approved_by_name: null,
+    approved_at: null,
+    approval_statement: null,
+    approval_method: null,
+    approval_source: null,
+    approval_note: null,
+    created_at: now,
+  };
+  const frames: DesignFrameRecord[] = input.frames.map((fr, i) => {
+    const url = URL.createObjectURL(fr.file);
+    return {
+      id: `${versionId}-f${i + 1}`,
+      version_id: versionId,
+      project_id: bundle.project.id,
+      title: fr.title.trim().slice(0, 120) || `Frame ${i + 1}`,
+      media_type: "image",
+      image_path: url,
+      signed_url: url,
+      width_px: fr.width,
+      height_px: fr.height,
+      frame_meta: null,
+      sort_order: i,
+    };
+  });
+  const next = {
+    ...bundle,
+    versions: [...bundle.versions, version],
+    frames: [...bundle.frames, ...frames],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
 }

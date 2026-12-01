@@ -21,8 +21,7 @@ import type {
  * a client can forge when no trusted proxy rewrites it.
  */
 export function getRequestIp(req: NextRequest): string {
-  const platform =
-    req.headers.get("x-vercel-forwarded-for") || req.headers.get("x-real-ip");
+  const platform = req.headers.get("x-vercel-forwarded-for") || req.headers.get("x-real-ip");
   if (platform) return platform.split(",")[0]?.trim() || "unknown";
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
@@ -121,28 +120,38 @@ export async function buildReviewBundle(
   ]);
 
   const rawFrames = (framesRes.data ?? []) as DesignFrameRecord[];
+  const thumbPathOf = (f: DesignFrameRecord) => {
+    const p = (f.frame_meta as { thumb_path?: unknown } | null)?.thumb_path;
+    return typeof p === "string" ? p : null;
+  };
   let signedUrlMap = new Map<string, string>();
   if (rawFrames.length > 0) {
-    const paths = rawFrames.map((f) => f.image_path);
+    const paths = [
+      ...rawFrames.map((f) => f.image_path),
+      ...rawFrames.map(thumbPathOf).filter((p): p is string => Boolean(p)),
+    ];
     const { data: signed } = await admin.storage
       .from("design-assets")
       .createSignedUrls(paths, 3600);
     if (signed) {
       signedUrlMap = new Map(
         signed
-          .filter(
-            (item): item is typeof item & { path: string; signedUrl: string } =>
-              Boolean(item.path && item.signedUrl)
+          .filter((item): item is typeof item & { path: string; signedUrl: string } =>
+            Boolean(item.path && item.signedUrl)
           )
           .map((item) => [item.path, item.signedUrl])
       );
     }
   }
 
-  const frames: DesignFrameRecord[] = rawFrames.map((f) => ({
-    ...f,
-    signed_url: signedUrlMap.get(f.image_path),
-  }));
+  const frames: DesignFrameRecord[] = rawFrames.map((f) => {
+    const thumb = thumbPathOf(f);
+    return {
+      ...f,
+      signed_url: signedUrlMap.get(f.image_path),
+      thumb_url: thumb ? signedUrlMap.get(thumb) : undefined,
+    };
+  });
 
   // Draft isolation: only return drafts belonging to this guest session
   const rawPins = (pinsRes.data ?? []) as Omit<PinRecord, "comments">[];
