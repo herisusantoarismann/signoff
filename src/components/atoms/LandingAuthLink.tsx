@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { hasSupabaseAuthCookie } from "@/lib/supabase/auth-cookie";
 
 interface LandingAuthLinkProps {
   guestHref?: string;
@@ -26,7 +27,7 @@ export function LandingAuthLink({
 
   useEffect(() => {
     try {
-      if (/(?:^|;\s*)sb-[a-z0-9]+-auth-token(?:\.\d+)?=/i.test(document.cookie)) {
+      if (hasSupabaseAuthCookie(document.cookie)) {
         setSignedIn(true);
       }
     } catch {

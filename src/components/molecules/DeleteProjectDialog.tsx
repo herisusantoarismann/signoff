@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface DeleteProjectDialogProps {
   open: boolean;
@@ -22,6 +23,13 @@ export function DeleteProjectDialog({
 }: DeleteProjectDialogProps) {
   const [typed, setTyped] = useState("");
 
+  // The dialog stays mounted while closed: forget the typed title so a reopened dialog
+  // never starts with "Hapus permanen" already enabled.
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open]);
+
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   const matches = typed.trim() === projectTitle.trim();
@@ -33,6 +41,8 @@ export function DeleteProjectDialog({
     >
       <div
         role="alertdialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
@@ -42,7 +52,8 @@ export function DeleteProjectDialog({
           Hapus proyek permanen?
         </h2>
         <p className="mt-2 text-sm text-[#52524E]">
-          Semua versi, frame, pin, komentar, link review, dan seluruh gambar yang diunggah akan dihapus permanen dan tidak bisa dikembalikan.
+          Semua versi, frame, pin, komentar, link review, dan seluruh gambar yang diunggah akan
+          dihapus permanen dan tidak bisa dikembalikan.
         </p>
         <div className="mt-3 rounded border border-[#DFDFD8] bg-[#FAFAF8] p-3 text-xs">
           <span>Ingin menyembunyikan tanpa menghapus file? </span>

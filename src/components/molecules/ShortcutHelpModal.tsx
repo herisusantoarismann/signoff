@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface ShortcutHelpModalProps {
   open: boolean;
@@ -9,14 +10,15 @@ interface ShortcutHelpModalProps {
 }
 
 export function ShortcutHelpModal({ open, isOwner = false, onClose }: ShortcutHelpModalProps) {
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   const rows: Array<[string, string]> = [
     ["P", "Mode Pin Titik"],
-    ["B", "Mode Area Box"],
+    ["B", "Mode Area"],
     ["Space (tahan)", "Geser kanvas (Pan)"],
     ["N / Shift+N", "Pin berikutnya / sebelumnya"],
-    ...(isOwner ? ([["R", "Tandai pin aktif sebagai Resolved"]] as Array<[string, string]>) : []),
+    ...(isOwner ? ([["R", "Tandai pin aktif sebagai selesai"]] as Array<[string, string]>) : []),
     ["Esc", "Tutup popover atau dialog"],
     ["?", "Buka bantuan shortcut ini"],
   ];
@@ -28,6 +30,8 @@ export function ShortcutHelpModal({ open, isOwner = false, onClose }: ShortcutHe
     >
       <div
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="shortcut-title"
         className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"

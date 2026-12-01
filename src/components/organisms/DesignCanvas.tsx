@@ -108,7 +108,9 @@ export function DesignCanvas({
   // Image load state is tied to the exact image being shown. A new frame, retry, or refreshed
   // signed URL gets a new key and therefore starts as "loading" without an effect. (The old
   // effect reset ran AFTER a cached image's onLoad, leaving the canvas stuck on "Memuat".)
-  const imageKey = frame ? `${frame.id}|${imgRetryKey}|${frame.signed_url || frame.image_path}` : "";
+  const imageKey = frame
+    ? `${frame.id}|${imgRetryKey}|${frame.signed_url || frame.image_path}`
+    : "";
   const [imgState, setImgState] = useState<{ key: string; status: "ready" | "error" } | null>(null);
   const imgStatus: "loading" | "ready" | "error" =
     imgState && imgState.key === imageKey ? imgState.status : "loading";
@@ -282,11 +284,7 @@ export function DesignCanvas({
     const rect = surfaceRef.current.getBoundingClientRect();
 
     if (effectiveTool === "box" && dragBoxStart) {
-      const selection = dragRectToNormalizedBox(
-        dragBoxStart,
-        { x: e.clientX, y: e.clientY },
-        rect
-      );
+      const selection = dragRectToNormalizedBox(dragBoxStart, { x: e.clientX, y: e.clientY }, rect);
       setDragBoxStart(null);
       setDragBoxCur(null);
       setComposer(selection);
@@ -318,6 +316,8 @@ export function DesignCanvas({
       });
       setComposer(null);
       setComposerBody("");
+    } catch {
+      // The page already said why; keep the composer and its text so nothing typed is lost.
     } finally {
       setSubmittingPin(false);
     }
@@ -431,12 +431,12 @@ export function DesignCanvas({
               transform: `scale(${zoom})`,
               transformOrigin: "top center",
             }}
-            className={`relative max-w-full select-none rounded-md shadow-2xl ${
+            className={`relative max-w-full rounded-md shadow-2xl select-none ${
               effectiveTool === "pin"
                 ? "cursor-crosshair"
                 : effectiveTool === "box"
-                ? "cursor-cell"
-                : "cursor-grab"
+                  ? "cursor-cell"
+                  : "cursor-grab"
             }`}
           >
             {imgStatus === "loading" && (
@@ -464,7 +464,7 @@ export function DesignCanvas({
                 alt={frame.title}
                 onLoad={() => setImgState({ key: imageKey, status: "ready" })}
                 onError={() => setImgState({ key: imageKey, status: "error" })}
-                className={`block w-full rounded-md pointer-events-none ${
+                className={`pointer-events-none block w-full rounded-md ${
                   imgStatus === "ready" ? "opacity-100" : "h-0 opacity-0"
                 }`}
               />
@@ -516,7 +516,7 @@ export function DesignCanvas({
                       <button
                         type="button"
                         aria-label={`Pin ${pin.pin_number}, ${PIN_CATEGORY_LABELS[pin.category]}, ${PIN_STATUS_LABELS[pin.status]}, oleh ${pin.author_name}`}
-                        className={`font-mono-data absolute -left-2 -top-3 flex h-6 min-w-[24px] items-center justify-center rounded-full border-2 px-1 text-[11px] font-bold text-[#141414] shadow ${
+                        className={`font-mono-data absolute -top-3 -left-2 flex h-6 min-w-[24px] items-center justify-center rounded-full border-2 px-1 text-[11px] font-bold text-[#141414] shadow ${
                           STATUS_DOT_BG[pin.status]
                         } ${isDraft ? "border-dashed border-[#F3F3EF]" : "border-white"}`}
                       >
@@ -553,7 +553,7 @@ export function DesignCanvas({
                       {pin.pin_number}
                     </span>
                     {isDraft && (
-                      <span className="absolute -right-2 -top-1 rounded border border-[#F3F3EF] bg-[#141414] px-1 text-[9px] font-bold text-[#F3F3EF]">
+                      <span className="absolute -top-1 -right-2 rounded border border-[#F3F3EF] bg-[#141414] px-1 text-[9px] font-bold text-[#F3F3EF]">
                         Draft
                       </span>
                     )}
@@ -568,7 +568,8 @@ export function DesignCanvas({
                 const pin = visiblePins.find((p) => p.id === selectedPinId);
                 if (!pin) return null;
                 const firstComment = pin.comments.find((c) => !c.deleted_at)?.body?.trim() ?? "";
-                const text = firstComment.length > 70 ? `${firstComment.slice(0, 67)}…` : firstComment;
+                const text =
+                  firstComment.length > 70 ? `${firstComment.slice(0, 67)}…` : firstComment;
                 const flipX = pin.x_norm > 0.62;
                 const flipY = pin.y_norm > 0.72;
                 const LEN = 34;
@@ -641,7 +642,7 @@ export function DesignCanvas({
                     "--cy": `${composer.yNorm > 0.65 ? Math.max(4, composer.yNorm * 100 - 30) : composer.yNorm * 100}%`,
                   } as React.CSSProperties
                 }
-                className="absolute left-[var(--cx)] top-[var(--cy)] z-30 w-72 rounded-lg border border-[#141414] bg-white p-3 text-[#141414] shadow-2xl"
+                className="absolute top-[var(--cy)] left-[var(--cx)] z-30 w-72 rounded-lg border border-[#141414] bg-white p-3 text-[#141414] shadow-2xl"
               >
                 {renderComposerFields(false)}
               </form>
@@ -652,7 +653,7 @@ export function DesignCanvas({
 
       {/* Floating canvas toolbar: one row on phones (view options behind "⋯"), hidden while composing */}
       {!(isMobile && composer) && (
-        <div className="pointer-events-none absolute bottom-16 left-0 right-0 z-20 flex flex-col items-center gap-2 px-2 sm:px-3 md:bottom-4">
+        <div className="pointer-events-none absolute right-0 bottom-16 left-0 z-20 flex flex-col items-center gap-2 px-2 sm:px-3 md:bottom-4">
           {isMobile && moreToolsOpen && (
             <div
               aria-label="Opsi tampilan"
@@ -706,7 +707,7 @@ export function DesignCanvas({
             onSubmit={submitComposer}
             onClick={(e) => e.stopPropagation()}
             style={{ bottom: sheetBottom }}
-            className="fixed inset-x-0 z-50 rounded-t-xl border-t border-[#141414] bg-white px-4 pt-3 text-[#141414] shadow-[0_-12px_32px_rgba(0,0,0,0.35)] pb-[max(12px,env(safe-area-inset-bottom))]"
+            className="fixed inset-x-0 z-50 rounded-t-xl border-t border-[#141414] bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] text-[#141414] shadow-[0_-12px_32px_rgba(0,0,0,0.35)]"
           >
             {renderComposerFields(true)}
           </form>,
@@ -741,25 +742,45 @@ export function DesignCanvas({
       }`;
     return (
       <>
-        <button type="button" aria-label="Perkecil" onClick={() => setZoom((z) => clampZoom(z - 0.25))} className={iconBtn}>
+        <button
+          type="button"
+          aria-label="Perkecil"
+          onClick={() => setZoom((z) => clampZoom(z - 0.25))}
+          className={iconBtn}
+        >
           <Minus className="h-3.5 w-3.5" />
         </button>
         <span className="font-mono-data min-w-[44px] text-center text-[11px] font-semibold">
           {Math.round(zoom * 100)}%
         </span>
-        <button type="button" aria-label="Perbesar" onClick={() => setZoom((z) => clampZoom(z + 0.25))} className={iconBtn}>
+        <button
+          type="button"
+          aria-label="Perbesar"
+          onClick={() => setZoom((z) => clampZoom(z + 0.25))}
+          className={iconBtn}
+        >
           <Plus className="h-3.5 w-3.5" />
         </button>
         <button type="button" aria-label="Pas di layar" onClick={handleFitZoom} className={iconBtn}>
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
         <span className="mx-0.5 h-4 w-px bg-slate-700" />
-        <button type="button" aria-pressed={hideResolved} onClick={onToggleHideResolved} className={toggle(hideResolved)}>
+        <button
+          type="button"
+          aria-pressed={hideResolved}
+          onClick={onToggleHideResolved}
+          className={toggle(hideResolved)}
+        >
           {hideResolved ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
           <span>{hideResolved ? "Tampilkan yang selesai" : "Sembunyikan yang selesai"}</span>
         </button>
         {canPeekPrevious && (
-          <button type="button" aria-pressed={peekPreviousPins} onClick={onTogglePeekPrevious} className={toggle(peekPreviousPins)}>
+          <button
+            type="button"
+            aria-pressed={peekPreviousPins}
+            onClick={onTogglePeekPrevious}
+            className={toggle(peekPreviousPins)}
+          >
             Intip Pin v1
           </button>
         )}

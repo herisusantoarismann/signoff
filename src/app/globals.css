@@ -2,12 +2,12 @@
 
 :root {
   --ink: #141414;
-  --paper: #F3F3EF;
-  --canvas-slate: #0F172A;
-  --surface-slate: #1E293B;
-  --signal-open: #F43F5E;
-  --signal-progress: #3B82F6;
-  --signal-resolved: #10B981;
+  --paper: #f3f3ef;
+  --canvas-slate: #0f172a;
+  --surface-slate: #1e293b;
+  --signal-open: #f43f5e;
+  --signal-progress: #3b82f6;
+  --signal-resolved: #10b981;
 }
 
 @theme inline {

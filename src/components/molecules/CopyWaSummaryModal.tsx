@@ -1,14 +1,27 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy } from "lucide-react";
-import { formatWhatsAppSummary } from "@/lib/utils/wa-summary";
+import { Check, Copy, ExternalLink } from "lucide-react";
+import {
+  buildWhatsAppTextUrl,
+  formatWhatsAppSummary,
+  type WaSummaryFilter,
+} from "@/lib/utils/wa-summary";
+
+const FILTER_OPTIONS: { value: WaSummaryFilter; label: string }[] = [
+  { value: "unfinished", label: "Belum selesai" },
+  { value: "open", label: "Open" },
+  { value: "in_progress", label: "Dikerjakan" },
+  { value: "resolved", label: "Selesai" },
+];
 import type { DesignFrameRecord, PinRecord } from "@/lib/domain/types";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface CopyWaSummaryModalProps {
   open: boolean;
   projectTitle: string;
   versionLabel: string;
+  reviewUrl?: string;
   pins: PinRecord[];
   frames: DesignFrameRecord[];
   onClose: () => void;
@@ -19,14 +32,16 @@ export function CopyWaSummaryModal({
   open,
   projectTitle,
   versionLabel,
+  reviewUrl,
   pins,
   frames,
   onClose,
   onCopied,
 }: CopyWaSummaryModalProps) {
-  const [statusFilter, setStatusFilter] = useState<"open" | "resolved">("open");
+  const [statusFilter, setStatusFilter] = useState<WaSummaryFilter>("unfinished");
   const [copied, setCopied] = useState(false);
 
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   const summaryText = formatWhatsAppSummary({
@@ -36,6 +51,11 @@ export function CopyWaSummaryModal({
     frames,
     statusFilter,
   });
+  const waShareHref = summaryText
+    ? buildWhatsAppTextUrl(
+        reviewUrl ? `${summaryText}\n\nLihat di SignOff: ${reviewUrl}` : summaryText
+      )
+    : "";
 
   async function handleCopy() {
     if (!summaryText) return;
@@ -56,42 +76,44 @@ export function CopyWaSummaryModal({
     >
       <div
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-base font-bold">Copy Ringkasan ke WhatsApp</h2>
 
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("open")}
-            className={`flex-1 rounded py-1.5 text-xs font-semibold border ${
-              statusFilter === "open"
-                ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
-                : "border-[#C9C9C0] bg-white text-[#141414]"
-            }`}
-          >
-            Pin Open
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("resolved")}
-            className={`flex-1 rounded py-1.5 text-xs font-semibold border ${
-              statusFilter === "resolved"
-                ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
-                : "border-[#C9C9C0] bg-white text-[#141414]"
-            }`}
-          >
-            Pin Resolved
-          </button>
+        <div
+          role="radiogroup"
+          aria-label="Pin yang diringkas"
+          className="mt-3 grid grid-cols-2 gap-2"
+        >
+          {FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={statusFilter === opt.value}
+              onClick={() => setStatusFilter(opt.value)}
+              className={`min-h-[44px] rounded border text-xs font-semibold sm:min-h-[36px] ${
+                statusFilter === opt.value
+                  ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
+                  : "border-[#C9C9C0] bg-white text-[#141414]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {!summaryText ? (
           <div className="mt-3 rounded border border-[#DFDFD8] bg-[#F3F3EF] p-4 text-center text-xs text-[#52524E]">
-            Belum ada pin berstatus{" "}
-            <strong>{statusFilter === "open" ? "Open" : "Resolved"}</strong> pada{" "}
-            <span className="font-mono-data">{versionLabel}</span>.
+            Tidak ada pin{" "}
+            <strong>
+              {FILTER_OPTIONS.find((o) => o.value === statusFilter)?.label.toLowerCase()}
+            </strong>{" "}
+            pada <span className="font-mono-data">{versionLabel}</span>.
           </div>
         ) : (
           <textarea
@@ -103,7 +125,7 @@ export function CopyWaSummaryModal({
           />
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -111,6 +133,17 @@ export function CopyWaSummaryModal({
           >
             Tutup
           </button>
+          {waShareHref && (
+            <a
+              href={waShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[#141414] bg-white px-4 text-sm font-semibold text-[#141414] hover:bg-[#F3F3EF]"
+            >
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              Kirim ke WA
+            </a>
+          )}
           <button
             type="button"
             disabled={!summaryText}

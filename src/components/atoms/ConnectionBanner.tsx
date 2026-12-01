@@ -20,17 +20,13 @@ export function ConnectionBanner({ state }: { state: ConnectionState }) {
           : "border-white/10 bg-[#141414] text-[#F3F3EF]"
       }`}
     >
-      {isOffline ? (
-        <WifiOff className="h-3.5 w-3.5" />
-      ) : (
-        <Wifi className="h-3.5 w-3.5" />
-      )}
+      {isOffline ? <WifiOff className="h-3.5 w-3.5" /> : <Wifi className="h-3.5 w-3.5" />}
       <span>
         {isRestored
           ? "Tersambung lagi"
           : isOffline
-          ? "Kamu sedang offline, perubahan belum terkirim"
-          : "Menyambung ulang..."}
+            ? "Kamu sedang offline, perubahan belum terkirim"
+            : "Menyambung ulang..."}
       </span>
     </div>
   );

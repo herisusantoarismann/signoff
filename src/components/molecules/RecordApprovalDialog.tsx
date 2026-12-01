@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import type { ApprovalSource } from "@/lib/domain/types";
+import React, { useEffect, useState } from "react";
+import { APPROVAL_SOURCE_LABELS, type ApprovalSource } from "@/lib/domain/types";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface RecordApprovalDialogProps {
   open: boolean;
@@ -15,13 +16,6 @@ interface RecordApprovalDialogProps {
   onClose: () => void;
 }
 
-const SOURCE_LABELS: Record<ApprovalSource, string> = {
-  whatsapp: "WhatsApp",
-  email: "Email",
-  meeting: "Meeting",
-  other: "Lainnya",
-};
-
 export function RecordApprovalDialog({
   open,
   defaultClientName,
@@ -33,6 +27,17 @@ export function RecordApprovalDialog({
   const [source, setSource] = useState<ApprovalSource>("whatsapp");
   const [note, setNote] = useState("");
 
+  // Start every opening fresh, with the project's current client name (it may have loaded or
+  // changed after this dialog first mounted).
+  useEffect(() => {
+    if (!open) return;
+    setClientName(defaultClientName || "");
+    setSource("whatsapp");
+    setNote("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   return (
@@ -42,6 +47,8 @@ export function RecordApprovalDialog({
     >
       <div
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -68,9 +75,9 @@ export function RecordApprovalDialog({
               onChange={(e) => setSource(e.target.value as ApprovalSource)}
               className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] bg-white px-3 text-sm"
             >
-              {(Object.keys(SOURCE_LABELS) as ApprovalSource[]).map((s) => (
+              {(Object.keys(APPROVAL_SOURCE_LABELS) as ApprovalSource[]).map((s) => (
                 <option key={s} value={s}>
-                  {SOURCE_LABELS[s]}
+                  {APPROVAL_SOURCE_LABELS[s]}
                 </option>
               ))}
             </select>
@@ -88,7 +95,7 @@ export function RecordApprovalDialog({
 
         <div className="mt-3 rounded border border-[#DFDFD8] bg-[#F3F3EF] p-2.5 text-xs text-[#52524E]">
           Label tampil: <strong>Dicatat oleh desainer:</strong> ACC dari{" "}
-          {clientName.trim() || "Klien"} via {SOURCE_LABELS[source]}
+          {clientName.trim() || "Klien"} via {APPROVAL_SOURCE_LABELS[source]}
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

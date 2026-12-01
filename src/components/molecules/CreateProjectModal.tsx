@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Shuffle } from "lucide-react";
 import { InlineError } from "@/components/atoms/InlineError";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface CreateProjectModalProps {
   open: boolean;
@@ -19,6 +20,7 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const trapRef = useFocusTrap<HTMLFormElement>(open, onClose);
   if (!open) return null;
 
   function randomizePasscode() {
@@ -71,6 +73,8 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
     >
       <form
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
@@ -78,9 +82,7 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
       >
         <h2 className="text-base font-bold">Buat proyek baru</h2>
 
-        {error && (
-          <InlineError className="mt-2">{error}</InlineError>
-        )}
+        {error && <InlineError className="mt-2">{error}</InlineError>}
 
         <div className="mt-4 space-y-3">
           <div>

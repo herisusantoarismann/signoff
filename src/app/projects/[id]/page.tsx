@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Archive, ArchiveRestore, Settings, Trash2, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
+import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
 
 const SharePanel = dynamic(
   () => import("@/components/molecules/SharePanel").then((m) => m.SharePanel),
@@ -29,6 +30,8 @@ import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
 import { latestVersionOf } from "@/lib/utils/versions";
 import { uploadDesignVersion, type VersionUploadInput } from "@/lib/upload/upload-client";
 import { formatIndonesianDateTime, formatRelativeTime } from "@/lib/utils/dates";
+import { describeActivity } from "@/lib/utils/activity";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type {
   ApprovalSource,
@@ -66,6 +69,8 @@ function OwnerWorkspaceInner() {
   const [editTitle, setEditTitle] = useState("");
   const [editClientName, setEditClientName] = useState("");
   const [editDueAt, setEditDueAt] = useState("");
+  const settingsTrapRef = useFocusTrap<HTMLDivElement>(settingsOpen, () => setSettingsOpen(false));
+  const activityTrapRef = useFocusTrap<HTMLElement>(activityOpen, () => setActivityOpen(false));
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -90,7 +95,7 @@ function OwnerWorkspaceInner() {
       setEditClientName(data.project.client_name ?? "");
       setEditDueAt(data.project.review_due_at ? data.project.review_due_at.slice(0, 10) : "");
 
-      void fetch(`/api/projects/${projectId}/seen`, { method: "POST" });
+      void fetch(`/api/projects/${projectId}/seen`, { method: "POST" }).catch(() => undefined);
     } catch (err) {
       setNotFoundError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
@@ -109,7 +114,8 @@ function OwnerWorkspaceInner() {
 
   /** Refetch the authoritative workspace state (also refreshes 1-hour signed image URLs). */
   const refreshBundle = useCallback(async (): Promise<ReviewBundle | null> => {
-    const res = await fetch(`/api/projects/${projectId}`);
+    const res = await fetch(`/api/projects/${projectId}`).catch(() => null);
+    if (!res) return null; // offline: keep what is on screen, the next signal retries
     if (res.status === 401) {
       setSessionExpired(true);
       return null;
@@ -141,8 +147,7 @@ function OwnerWorkspaceInner() {
   });
 
   const sortedVersions = useMemo(
-    () =>
-      [...(bundle?.versions ?? [])].sort((a, b) => a.version_number - b.version_number),
+    () => [...(bundle?.versions ?? [])].sort((a, b) => a.version_number - b.version_number),
     [bundle?.versions]
   );
   const latestVersion = sortedVersions[sortedVersions.length - 1] ?? null;
@@ -150,7 +155,9 @@ function OwnerWorkspaceInner() {
   const autoReleaseNotes = useMemo(() => buildReleaseNotesForNextUpload(bundle), [bundle]);
 
   async function apiMutate<T>(url: string, init: RequestInit): Promise<T> {
-    const res = await fetch(url, init);
+    const res = await fetch(url, init).catch(() => {
+      throw new Error("Koneksi terputus. Periksa internet kamu lalu coba lagi.");
+    });
     if (res.status === 401) {
       setSessionExpired(true);
       throw new Error("Sesi login kamu telah berakhir.");
@@ -217,9 +224,7 @@ function OwnerWorkspaceInner() {
         prev
           ? {
               ...prev,
-              pins: prev.pins.map((p) =>
-                p.id === pinId ? { ...p, status: data.pin.status } : p
-              ),
+              pins: prev.pins.map((p) => (p.id === pinId ? { ...p, status: data.pin.status } : p)),
             }
           : prev
       );
@@ -240,12 +245,13 @@ function OwnerWorkspaceInner() {
       setBundle((prev) =>
         prev ? { ...prev, pins: prev.pins.filter((p) => p.id !== pinId) } : prev
       );
-      showToast({ message: "Pin dihapus.", tone: "success" });
+      // The workspace confirms success; reject on failure so it does not say "Pin dihapus.".
     } catch (err) {
       showToast({
         message: err instanceof Error ? err.message : "Gagal menghapus pin.",
         tone: "error",
       });
+      throw err;
     }
   }
 
@@ -282,6 +288,7 @@ function OwnerWorkspaceInner() {
         message: err instanceof Error ? err.message : "Gagal mengirim balasan.",
         tone: "error",
       });
+      throw err;
     }
   }
 
@@ -314,6 +321,7 @@ function OwnerWorkspaceInner() {
         message: err instanceof Error ? err.message : "Gagal mengedit komentar.",
         tone: "error",
       });
+      throw err;
     }
   }
 
@@ -365,12 +373,13 @@ function OwnerWorkspaceInner() {
             }
           : prev
       );
-      showToast({ message: "ACC berhasil dicatat.", tone: "success" });
+      // The workspace confirms success; reject on failure so its dialog stays open.
     } catch (err) {
       showToast({
         message: err instanceof Error ? err.message : "Gagal mencatat ACC.",
         tone: "error",
       });
+      throw err;
     }
   }
 
@@ -402,9 +411,7 @@ function OwnerWorkspaceInner() {
               project: {
                 ...prev.project,
                 has_passcode:
-                  typeof res.has_passcode === "boolean"
-                    ? res.has_passcode
-                    : Boolean(newPasscode),
+                  typeof res.has_passcode === "boolean" ? res.has_passcode : Boolean(newPasscode),
               },
             }
           : prev
@@ -428,9 +435,7 @@ function OwnerWorkspaceInner() {
         { method: "POST" }
       );
       setBundle((prev) =>
-        prev
-          ? { ...prev, project: { ...prev.project, share_token: res.share_token } }
-          : prev
+        prev ? { ...prev, project: { ...prev.project, share_token: res.share_token } } : prev
       );
       showToast({
         message: "Link baru dibuat. Link lama sudah dinonaktifkan.",
@@ -505,6 +510,37 @@ function OwnerWorkspaceInner() {
     }
   }
 
+  async function handleReorderFrames(versionId: string, orderedFrameIds: string[]) {
+    const order = new Map(orderedFrameIds.map((id, i) => [id, i]));
+    const previous = bundle;
+    // Optimistic: reorder at once, roll back if the API refuses.
+    setBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            frames: prev.frames.map((f) =>
+              order.has(f.id) ? { ...f, sort_order: order.get(f.id)! } : f
+            ),
+          }
+        : prev
+    );
+    try {
+      await apiMutate(`/api/projects/${projectId}/versions/${versionId}/frames`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          frames: orderedFrameIds.map((id, i) => ({ id, sortOrder: i })),
+        }),
+      });
+    } catch (err) {
+      setBundle(previous);
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal mengubah urutan frame.",
+        tone: "error",
+      });
+    }
+  }
+
   async function handleSaveProjectSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!editTitle.trim()) return;
@@ -527,9 +563,7 @@ function OwnerWorkspaceInner() {
                 ...prev.project,
                 title: editTitle.trim(),
                 client_name: editClientName.trim() || null,
-                review_due_at: editDueAt
-                  ? new Date(`${editDueAt}T23:59:59`).toISOString()
-                  : null,
+                review_due_at: editDueAt ? new Date(`${editDueAt}T23:59:59`).toISOString() : null,
               },
             }
           : prev
@@ -602,12 +636,7 @@ function OwnerWorkspaceInner() {
   }
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#0F172A] text-slate-300">
-        <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-8 w-8 animate-pulse" />
-        <p className="mt-3 text-sm">Memuat workspace proyek...</p>
-      </div>
-    );
+    return <WorkspaceSkeleton label="Memuat workspace proyek" />;
   }
 
   if (notFoundError || !bundle) {
@@ -638,9 +667,7 @@ function OwnerWorkspaceInner() {
       <div className="flex flex-wrap items-center gap-3">
         <span>
           Klien:{" "}
-          <strong className="text-white">
-            {bundle.project.client_name || "Belum diisi"}
-          </strong>
+          <strong className="text-white">{bundle.project.client_name || "Belum diisi"}</strong>
         </span>
         {latestVersion && latestVersion.status !== "approved" && !isArchived && (
           <button
@@ -670,7 +697,15 @@ function OwnerWorkspaceInner() {
         </button>
         <button
           type="button"
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => {
+            // Start from the saved values, not edits that were cancelled last time.
+            setEditTitle(bundle.project.title);
+            setEditClientName(bundle.project.client_name ?? "");
+            setEditDueAt(
+              bundle.project.review_due_at ? bundle.project.review_due_at.slice(0, 10) : ""
+            );
+            setSettingsOpen(true);
+          }}
           className="inline-flex items-center gap-1 rounded px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white"
         >
           <Settings className="h-3.5 w-3.5" />
@@ -700,6 +735,7 @@ function OwnerWorkspaceInner() {
         onOpenShareModal={() => setShareOpen(true)}
         onSwitchVersionStatus={handleSwitchVersionStatus}
         onRenameFrame={handleRenameFrame}
+        onReorderFrames={handleReorderFrames}
         topSlot={ownerUtilityBar}
         initialFrameId={initialFrameId}
         initialPinId={initialPinId}
@@ -737,6 +773,9 @@ function OwnerWorkspaceInner() {
           <div
             role="dialog"
             aria-modal="true"
+            aria-label="Pengaturan proyek"
+            ref={settingsTrapRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
           >
@@ -840,6 +879,11 @@ function OwnerWorkspaceInner() {
           onClick={() => setActivityOpen(false)}
         >
           <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Riwayat Aktivitas Proyek"
+            ref={activityTrapRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             className="flex h-full w-full max-w-md flex-col bg-white p-5 text-[#141414] shadow-2xl"
           >
@@ -871,9 +915,7 @@ function OwnerWorkspaceInner() {
                         {formatRelativeTime(act.created_at)}
                       </span>
                     </div>
-                    <p className="mt-1 font-mono-data text-[11px] text-[#52524E]">
-                      {act.action_type}
-                    </p>
+                    <p className="mt-1 text-[11px] text-[#52524E]">{describeActivity(act)}</p>
                   </div>
                 ))
               )}
@@ -894,10 +936,7 @@ function OwnerWorkspaceInner() {
       )}
 
       {sessionExpired && (
-        <SessionExpiredModal
-          open={sessionExpired}
-          nextPath={`/projects/${projectId}`}
-        />
+        <SessionExpiredModal open={sessionExpired} nextPath={`/projects/${projectId}`} />
       )}
     </>
   );

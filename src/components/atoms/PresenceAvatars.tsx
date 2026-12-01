@@ -23,9 +23,7 @@ export function PresenceAvatars({ members }: { members: PresenceMember[] }) {
             key={m.key}
             title={`${m.actorName} (${m.role === "owner" ? "Desainer" : "Klien"})`}
             className={`flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#111827] text-[10px] font-bold ${
-              m.role === "owner"
-                ? "bg-slate-600 text-white"
-                : "bg-[#F3F3EF] text-[#141414]"
+              m.role === "owner" ? "bg-slate-600 text-white" : "bg-[#F3F3EF] text-[#141414]"
             }`}
           >
             {m.actorName.slice(0, 1).toUpperCase()}

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
 import { useToast } from "@/components/providers/ToastProvider";
+import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
 import {
   DEMO_CHANNEL_NAME,
   demoAddReply,
@@ -15,13 +16,28 @@ import {
   demoDeleteComment,
   demoDeletePin,
   demoEditComment,
+  demoRecordApproval,
+  demoRenameFrame,
+  demoReorderFrames,
   demoSubmitDrafts,
+  demoSwitchVersionStatus,
+  demoUploadVersion,
   loadDemoBundle,
   resetDemoBundle,
 } from "@/lib/demo/demo-store";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type { PresenceMember } from "@/components/atoms/PresenceAvatars";
-import type { PinRecord, PinStatus, ReviewActor, ReviewBundle } from "@/lib/domain/types";
+import type {
+  ApprovalSource,
+  PinRecord,
+  PinStatus,
+  ReviewActor,
+  ReviewBundle,
+} from "@/lib/domain/types";
+import { VersionUploadModal } from "@/components/molecules/VersionUploadModal";
+import { SharePanel } from "@/components/molecules/SharePanel";
+import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
+import type { VersionUploadInput } from "@/lib/upload/upload-client";
 
 function DemoWorkspaceInner() {
   const searchParams = useSearchParams();
@@ -32,6 +48,8 @@ function DemoWorkspaceInner() {
 
   const [role, setRole] = useState<"client" | "owner">("client");
   const [bundle, setBundle] = useState<ReviewBundle | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     setBundle(loadDemoBundle(role));
@@ -65,11 +83,7 @@ function DemoWorkspaceInner() {
   }, [role]);
 
   if (!bundle) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0F172A] text-sm text-slate-300">
-        Memuat demo interaktif SignOff...
-      </div>
-    );
+    return <WorkspaceSkeleton label="Memuat demo interaktif SignOff" />;
   }
 
   const presenceMembers: PresenceMember[] = [
@@ -99,36 +113,106 @@ function DemoWorkspaceInner() {
     return { submittedCount: res.submittedCount };
   }
 
+  /** Applies a demo change, showing why it was refused (e.g. a locked version). */
+  function runClientAction(action: () => ReviewBundle, fallback: string, rethrow = false) {
+    try {
+      setBundle(action());
+    } catch (err) {
+      showToast({ message: err instanceof Error ? err.message : fallback, tone: "error" });
+      if (rethrow) throw err;
+    }
+  }
+
   async function handleChangePinStatus(pinId: string, status: PinStatus) {
     if (!bundle) return;
-    setBundle(demoChangePinStatus(bundle, pinId, status));
+    runClientAction(
+      () => demoChangePinStatus(bundle, pinId, status),
+      "Gagal memperbarui status pin."
+    );
   }
 
   async function handleDeletePin(pinId: string) {
     if (!bundle) return;
-    setBundle(demoDeletePin(bundle, pinId));
+    // Rejects on failure so the workspace does not report "Pin dihapus.".
+    runClientAction(() => demoDeletePin(bundle, pinId), "Gagal menghapus pin.", true);
   }
 
   async function handleAddReply(pinId: string, body: string) {
     if (!bundle) return;
-    setBundle(demoAddReply(bundle, pinId, body));
+    runClientAction(() => demoAddReply(bundle, pinId, body), "Gagal mengirim balasan.", true);
   }
 
   async function handleEditComment(commentId: string, body: string) {
     if (!bundle) return;
-    setBundle(demoEditComment(bundle, commentId, body));
+    runClientAction(
+      () => demoEditComment(bundle, commentId, body),
+      "Gagal mengedit komentar.",
+      true
+    );
   }
 
   async function handleDeleteComment(commentId: string) {
     if (!bundle) return;
-    setBundle(demoDeleteComment(bundle, commentId));
+    runClientAction(() => demoDeleteComment(bundle, commentId), "Gagal menghapus komentar.");
   }
 
   async function handleApproveVersion(versionId: string, confirmName: string) {
     if (!bundle) return;
-    const updated = demoApproveVersion(bundle, versionId, confirmName);
-    setBundle(updated);
-    // The success toast comes from ReviewWorkspace; a second one here duplicated it.
+    // The success toast comes from ReviewWorkspace; failures are shown here and rethrown so
+    // the approval dialog stays open.
+    runClientAction(
+      () => demoApproveVersion(bundle, versionId, confirmName),
+      "Gagal menyetujui versi.",
+      true
+    );
+  }
+
+  // ----- Owner ("Sebagai Desainer") actions, all local to this browser -----
+  function runOwnerAction(action: () => ReviewBundle, success?: string) {
+    try {
+      setBundle(action());
+      if (success) showToast({ message: success, tone: "success" });
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Aksi demo gagal.",
+        tone: "error",
+      });
+      throw err;
+    }
+  }
+
+  async function handleRecordApproval(
+    versionId: string,
+    data: { clientName: string; source: ApprovalSource; note: string }
+  ) {
+    if (!bundle) return;
+    runOwnerAction(() => demoRecordApproval(bundle, versionId, data));
+  }
+
+  async function handleUploadVersion(input: VersionUploadInput) {
+    if (!bundle) return;
+    runOwnerAction(
+      () => demoUploadVersion(bundle, input),
+      "Versi baru ditambahkan. Di demo, gambarnya hanya tersimpan sampai halaman dimuat ulang."
+    );
+  }
+
+  async function handleSwitchVersionStatus(
+    versionId: string,
+    next: "in_review" | "changes_requested"
+  ) {
+    if (!bundle) return;
+    runOwnerAction(() => demoSwitchVersionStatus(bundle, versionId, next));
+  }
+
+  async function handleRenameFrame(_versionId: string, frameId: string, title: string) {
+    if (!bundle) return;
+    runOwnerAction(() => demoRenameFrame(bundle, frameId, title));
+  }
+
+  async function handleReorderFrames(_versionId: string, orderedFrameIds: string[]) {
+    if (!bundle) return;
+    runOwnerAction(() => demoReorderFrames(bundle, orderedFrameIds));
   }
 
   function handleResetDemo() {
@@ -158,10 +242,9 @@ function DemoWorkspaceInner() {
           <button
             type="button"
             onClick={() => setRole("client")}
-            className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
-              role === "client"
-                ? "bg-[#F3F3EF] text-[#141414]"
-                : "text-slate-300 hover:text-white"
+            aria-pressed={role === "client"}
+            className={`min-h-[36px] rounded px-3 text-xs font-semibold transition ${
+              role === "client" ? "bg-[#F3F3EF] text-[#141414]" : "text-slate-300 hover:text-white"
             }`}
           >
             Sebagai Klien
@@ -169,10 +252,9 @@ function DemoWorkspaceInner() {
           <button
             type="button"
             onClick={() => setRole("owner")}
-            className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
-              role === "owner"
-                ? "bg-[#F3F3EF] text-[#141414]"
-                : "text-slate-300 hover:text-white"
+            aria-pressed={role === "owner"}
+            className={`min-h-[36px] rounded px-3 text-xs font-semibold transition ${
+              role === "owner" ? "bg-[#F3F3EF] text-[#141414]" : "text-slate-300 hover:text-white"
             }`}
           >
             Sebagai Desainer
@@ -198,36 +280,79 @@ function DemoWorkspaceInner() {
     </div>
   );
 
+  const isOwnerRole = role === "owner";
+  const sortedDemoVersions = [...bundle.versions].sort(
+    (a, b) => a.version_number - b.version_number
+  );
+  const latestDemoVersion = sortedDemoVersions[sortedDemoVersions.length - 1];
+
   return (
-    <ReviewWorkspace
-      bundle={bundle}
-      mode="demo"
-      presenceMembers={presenceMembers}
-      connectionState="connected"
-      onCreatePin={handleCreatePin}
-      onSubmitDrafts={role === "client" ? handleSubmitDrafts : undefined}
-      onChangePinStatus={handleChangePinStatus}
-      onDeletePin={handleDeletePin}
-      onAddReply={handleAddReply}
-      onEditComment={handleEditComment}
-      onDeleteComment={handleDeleteComment}
-      onApproveVersion={role === "client" ? handleApproveVersion : undefined}
-      topSlot={demoBanner}
-      initialFrameId={initialFrameId}
-      initialPinId={initialPinId}
-    />
+    <>
+      <ReviewWorkspace
+        bundle={bundle}
+        mode="demo"
+        presenceMembers={presenceMembers}
+        connectionState="connected"
+        onCreatePin={handleCreatePin}
+        onSubmitDrafts={role === "client" ? handleSubmitDrafts : undefined}
+        onChangePinStatus={handleChangePinStatus}
+        onDeletePin={handleDeletePin}
+        onAddReply={handleAddReply}
+        onEditComment={handleEditComment}
+        onDeleteComment={handleDeleteComment}
+        onApproveVersion={role === "client" ? handleApproveVersion : undefined}
+        onRecordApproval={isOwnerRole ? handleRecordApproval : undefined}
+        onOpenUploadModal={isOwnerRole ? () => setUploadOpen(true) : undefined}
+        onOpenShareModal={isOwnerRole ? () => setShareOpen(true) : undefined}
+        onSwitchVersionStatus={isOwnerRole ? handleSwitchVersionStatus : undefined}
+        onRenameFrame={isOwnerRole ? handleRenameFrame : undefined}
+        onReorderFrames={isOwnerRole ? handleReorderFrames : undefined}
+        topSlot={demoBanner}
+        initialFrameId={initialFrameId}
+        initialPinId={initialPinId}
+      />
+
+      {isOwnerRole && (
+        <>
+          <VersionUploadModal
+            open={uploadOpen}
+            nextVersionNumber={(latestDemoVersion?.version_number ?? 0) + 1}
+            initialNotes={buildReleaseNotesForNextUpload(bundle)}
+            onSubmitUpload={handleUploadVersion}
+            onClose={() => setUploadOpen(false)}
+          />
+          <SharePanel
+            open={shareOpen}
+            projectTitle={bundle.project.title}
+            versionLabel={latestDemoVersion?.label ?? "v1"}
+            shareToken={bundle.project.share_token}
+            hasPasscode={false}
+            reviewUrlOverride={
+              typeof window !== "undefined" ? `${window.location.origin}/demo` : "/demo"
+            }
+            onUpdatePasscode={async () => {
+              showToast({
+                message: "Di demo, passcode tidak bisa diubah. Coba di proyek asli.",
+                tone: "info",
+              });
+            }}
+            onRotateToken={async () => {
+              showToast({
+                message: "Di demo, link tidak bisa diganti. Coba di proyek asli.",
+                tone: "info",
+              });
+            }}
+            onClose={() => setShareOpen(false)}
+          />
+        </>
+      )}
+    </>
   );
 }
 
 export default function DemoPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#0F172A] text-sm text-slate-300">
-          Memuat demo interaktif...
-        </div>
-      }
-    >
+    <Suspense fallback={<WorkspaceSkeleton label="Memuat demo interaktif SignOff" />}>
       <DemoWorkspaceInner />
     </Suspense>
   );

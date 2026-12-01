@@ -21,8 +21,18 @@ const WA_MESSAGES = [
 
 const PINNED = [
   { n: 1, cat: "Layout", text: "Jarak judul hero ke badge terlalu rapat", status: "open" as const },
-  { n: 2, cat: "Warna/Visual", text: "Tombol “Pesan Sekarang” kurang kontras", status: "in_progress" as const },
-  { n: 3, cat: "Typo/Teks", text: "“Matcha Oat Latte”, bukan “Macha”", status: "resolved" as const },
+  {
+    n: 2,
+    cat: "Warna/Visual",
+    text: "Tombol “Pesan Sekarang” kurang kontras",
+    status: "in_progress" as const,
+  },
+  {
+    n: 3,
+    cat: "Typo/Teks",
+    text: "“Matcha Oat Latte”, bukan “Macha”",
+    status: "resolved" as const,
+  },
 ];
 
 const STATUS_DOT = {
@@ -43,7 +53,11 @@ export default function LandingPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <header className="flex items-center justify-between gap-2 border-b border-[#DFDFD8] bg-[#F3F3EF] px-4 py-3 sm:px-8">
-        <Link href="/" className="flex min-h-[44px] shrink-0 items-center" aria-label="SignOff, beranda">
+        <Link
+          href="/"
+          className="flex min-h-[44px] shrink-0 items-center"
+          aria-label="SignOff, beranda"
+        >
           <img
             src="/brand/signoff-lockup-light.svg"
             alt="SignOff"
@@ -56,11 +70,11 @@ export default function LandingPage() {
           <LandingAuthLink
             guestLabel="Masuk"
             authedLabel="Dashboard"
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded px-3 text-sm font-semibold text-[#52524E] hover:text-[#141414]"
+            className="inline-flex min-h-[44px] items-center rounded px-3 text-sm font-semibold whitespace-nowrap text-[#52524E] hover:text-[#141414]"
           />
           <Link
             href="/demo"
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded bg-[#141414] px-4 text-sm font-semibold text-[#F3F3EF] hover:bg-neutral-800"
+            className="inline-flex min-h-[44px] items-center rounded bg-[#141414] px-4 text-sm font-semibold whitespace-nowrap text-[#F3F3EF] hover:bg-neutral-800"
           >
             Coba demo
           </Link>
@@ -71,7 +85,7 @@ export default function LandingPage() {
         {/* Hero: the mechanism, demonstrated */}
         <section className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-10 sm:px-8 sm:py-16 lg:grid-cols-[1fr_1.05fr] lg:py-20">
           <div>
-            <h1 className="text-4xl font-bold leading-[1.02] tracking-[-0.03em] sm:text-6xl">
+            <h1 className="text-4xl leading-[1.02] font-bold tracking-[-0.03em] sm:text-6xl">
               Revisi terarah.
               <br />
               ACC jelas.
@@ -108,7 +122,6 @@ export default function LandingPage() {
                   width={1280}
                   height={800}
                   fetchPriority="high"
-                  decoding="async"
                   className="block h-auto w-full"
                 />
                 <span
@@ -131,8 +144,8 @@ export default function LandingPage() {
                   style={{ left: "calc(22% + 40px)", top: "calc(21% + 38px)" }}
                   className="absolute max-w-[56%] bg-[#141414] px-3 py-2 text-xs text-[#F3F3EF] shadow-lg ring-1 ring-[#F3F3EF]/40 sm:text-sm"
                 >
-                  <span className="font-mono-data font-bold">#1</span>{" "}
-                  Jarak judul ke badge terlalu rapat
+                  <span className="font-mono-data font-bold">#1</span> Jarak judul ke badge terlalu
+                  rapat
                 </div>
               </div>
             </div>
@@ -143,20 +156,35 @@ export default function LandingPage() {
         </section>
 
         {/* How it works: one continuous line, drawn like the mark */}
-        <section className="border-t border-[#141414] bg-[#F3F3EF] px-4 py-14 sm:px-8 sm:py-20" aria-labelledby="cara-kerja">
+        <section
+          className="border-t border-[#141414] bg-[#F3F3EF] px-4 py-14 sm:px-8 sm:py-20"
+          aria-labelledby="cara-kerja"
+        >
           <div className="mx-auto max-w-6xl">
-            <h2 id="cara-kerja" className="max-w-[24ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
+            <h2
+              id="cara-kerja"
+              className="max-w-[24ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl"
+            >
               Satu alur dari titik pertama sampai ACC
             </h2>
 
             <ol className="relative mt-12 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-0">
               {/* the leader line running through all three steps (desktop) */}
-              <span aria-hidden="true" className="absolute left-[14px] right-[14px] top-[14px] hidden h-[3px] bg-[#141414] md:block" />
+              <span
+                aria-hidden="true"
+                className="absolute top-[14px] right-[14px] left-[14px] hidden h-[3px] bg-[#141414] md:block"
+              />
               {/* the same line, vertical (phone) */}
-              <span aria-hidden="true" className="absolute bottom-6 left-[14px] top-[14px] w-[3px] bg-[#141414] md:hidden" />
+              <span
+                aria-hidden="true"
+                className="absolute top-[14px] bottom-6 left-[14px] w-[3px] bg-[#141414] md:hidden"
+              />
 
-              <li className="relative pl-12 md:pl-0 md:pr-8">
-                <span aria-hidden="true" className="absolute left-0 top-0 block h-[30px] w-[30px] rounded-full bg-[#141414] md:relative" />
+              <li className="relative pl-12 md:pr-8 md:pl-0">
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-0 block h-[30px] w-[30px] rounded-full bg-[#141414] md:relative"
+                />
                 <h3 className="mt-0 text-xl font-bold md:mt-6">Klien menandai</h3>
                 <p className="mt-2 max-w-[34ch] text-[#52524E]">
                   Ketuk titik atau tarik area di desain. Tiap catatan dapat nomor dan kategori,
@@ -164,7 +192,10 @@ export default function LandingPage() {
                 </p>
               </li>
               <li className="relative pl-12 md:px-8">
-                <span aria-hidden="true" className="absolute left-[2px] top-[2px] block h-[26px] w-[26px] rotate-45 border-[3px] border-[#141414] bg-[#F3F3EF] md:relative" />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-[2px] left-[2px] block h-[26px] w-[26px] rotate-45 border-[3px] border-[#141414] bg-[#F3F3EF] md:relative"
+                />
                 <h3 className="mt-0 text-xl font-bold md:mt-6">Desainer membereskan</h3>
                 <p className="mt-2 max-w-[34ch] text-[#52524E]">
                   Diskusi per pin, status Open → Dikerjakan → Selesai, lalu unggah versi baru.
@@ -173,7 +204,10 @@ export default function LandingPage() {
                 </p>
               </li>
               <li className="relative pl-12 md:pl-8">
-                <span aria-hidden="true" className="absolute left-0 top-0 block h-[30px] w-[30px] bg-[#141414] md:relative" />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-0 block h-[30px] w-[30px] bg-[#141414] md:relative"
+                />
                 <h3 className="mt-0 text-xl font-bold md:mt-6">Klien ACC, versi terkunci</h3>
                 <p className="mt-2 max-w-[34ch] text-[#52524E]">
                   Persetujuan final dicatat dengan nama dan waktu. Revisi susulan masuk ke versi
@@ -185,9 +219,15 @@ export default function LandingPage() {
         </section>
 
         {/* WhatsApp vs pins: show the difference instead of claiming it */}
-        <section className="border-t border-[#DFDFD8] bg-white px-4 py-14 sm:px-8 sm:py-20" aria-labelledby="vs-wa">
+        <section
+          className="border-t border-[#DFDFD8] bg-white px-4 py-14 sm:px-8 sm:py-20"
+          aria-labelledby="vs-wa"
+        >
           <div className="mx-auto max-w-6xl">
-            <h2 id="vs-wa" className="max-w-[26ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
+            <h2
+              id="vs-wa"
+              className="max-w-[26ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl"
+            >
               Feedback yang sama, tanpa menebak
             </h2>
             <div className="mt-10 grid grid-cols-1 gap-8 md:grid-cols-2">
@@ -195,7 +235,10 @@ export default function LandingPage() {
                 <p className="text-sm font-semibold text-[#52524E]">Di chat WhatsApp</p>
                 <ul className="mt-3 space-y-2" aria-label="Contoh feedback lewat chat">
                   {WA_MESSAGES.map((m, i) => (
-                    <li key={i} className="w-fit max-w-[90%] rounded-lg rounded-tl-none bg-[#F3F3EF] px-3.5 py-2.5 text-[15px]">
+                    <li
+                      key={i}
+                      className="w-fit max-w-[90%] rounded-lg rounded-tl-none bg-[#F3F3EF] px-3.5 py-2.5 text-[15px]"
+                    >
                       {m.text}
                     </li>
                   ))}
@@ -206,10 +249,15 @@ export default function LandingPage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-[#52524E]">Di SignOff</p>
-                <ul className="mt-3 divide-y divide-[#DFDFD8] border-y border-[#141414]" aria-label="Contoh feedback bernomor">
+                <ul
+                  className="mt-3 divide-y divide-[#DFDFD8] border-y border-[#141414]"
+                  aria-label="Contoh feedback bernomor"
+                >
                   {PINNED.map((p) => (
                     <li key={p.n} className="flex items-start gap-3 py-3">
-                      <span className={`font-mono-data mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-[#141414] shadow ${STATUS_DOT[p.status]}`}>
+                      <span
+                        className={`font-mono-data mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-[#141414] shadow ${STATUS_DOT[p.status]}`}
+                      >
                         {p.n}
                       </span>
                       <div className="min-w-0">
@@ -231,10 +279,16 @@ export default function LandingPage() {
         </section>
 
         {/* The sign-off, as it actually looks */}
-        <section className="border-t border-[#DFDFD8] bg-[#F3F3EF] px-4 py-14 sm:px-8 sm:py-20" aria-labelledby="bukti-acc">
+        <section
+          className="border-t border-[#DFDFD8] bg-[#F3F3EF] px-4 py-14 sm:px-8 sm:py-20"
+          aria-labelledby="bukti-acc"
+        >
           <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 lg:grid-cols-[1fr_1.1fr]">
             <div>
-              <h2 id="bukti-acc" className="max-w-[20ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
+              <h2
+                id="bukti-acc"
+                className="max-w-[20ch] text-3xl font-bold tracking-[-0.02em] sm:text-4xl"
+              >
                 ACC yang bisa ditunjukkan
               </h2>
               <p className="mt-4 max-w-[44ch] text-[#52524E]">
@@ -243,17 +297,24 @@ export default function LandingPage() {
                 &ldquo;kayaknya waktu itu belum final&rdquo;.
               </p>
             </div>
-            <div aria-label="Contoh bukti ACC" role="img" className="bg-[#141414] p-5 text-[#F3F3EF] shadow-2xl sm:p-6">
+            <div
+              aria-label="Contoh bukti ACC"
+              role="img"
+              className="bg-[#141414] p-5 text-[#F3F3EF] shadow-2xl sm:p-6"
+            >
               <div className="flex items-start gap-4">
                 <div className="relative h-12 w-12 shrink-0 bg-[#F3F3EF]">
-                  <span className="absolute bottom-1.5 right-1.5 h-2 w-2 rounded-full bg-[#10B981]" />
+                  <span className="absolute right-1.5 bottom-1.5 h-2 w-2 rounded-full bg-[#10B981]" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs text-[#F3F3EF]/70">
-                    <span className="font-mono-data font-semibold text-[#F3F3EF]">ACC · v2</span> · Disetujui lewat link review
+                    <span className="font-mono-data font-semibold text-[#F3F3EF]">ACC · v2</span> ·
+                    Disetujui lewat link review
                   </p>
                   <p className="mt-0.5 text-xl font-bold">Budi, KopiKita Roastery</p>
-                  <p className="font-mono-data mt-1 text-sm text-[#F3F3EF]/85">27 Nov 2026, 14.48</p>
+                  <p className="font-mono-data mt-1 text-sm text-[#F3F3EF]/85">
+                    27 Nov 2026, 14.48
+                  </p>
                   <p className="mt-3 text-sm text-[#F3F3EF]/85">
                     &ldquo;Saya (Budi) menyetujui desain v2 sebagai versi final.&rdquo;
                   </p>
@@ -296,6 +357,12 @@ export default function LandingPage() {
             className="h-5 w-auto"
           />
           <span>Contoh di halaman ini memakai proyek fiktif KopiKita, sama seperti demo.</span>
+          <Link
+            href="/privasi"
+            className="inline-flex min-h-[44px] items-center font-semibold text-[#141414] underline underline-offset-4"
+          >
+            Kebijakan privasi
+          </Link>
         </div>
       </footer>
     </div>

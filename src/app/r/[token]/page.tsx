@@ -6,17 +6,14 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Lock, ShieldCheck, Sparkles, UserCheck, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
 import { InlineError } from "@/components/atoms/InlineError";
+import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import { latestVersionOf } from "@/lib/utils/versions";
 import { formatDeadlineDate } from "@/lib/utils/dates";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
-import type {
-  PinCommentRecord,
-  PinRecord,
-  PinStatus,
-  ReviewBundle,
-} from "@/lib/domain/types";
+import type { PinCommentRecord, PinRecord, PinStatus, ReviewBundle } from "@/lib/domain/types";
 
 interface GateProjectInfo {
   id: string;
@@ -28,6 +25,14 @@ interface GateProjectInfo {
 }
 
 const GUEST_NAME_KEY = "signoff_last_guest_name";
+const OFFLINE_MESSAGE = "Koneksi terputus. Periksa internet kamu lalu coba lagi.";
+
+/** fetch that turns a dropped connection into an error response the handlers already show. */
+function fetchOrOffline(url: string, init?: RequestInit): Promise<Response> {
+  return fetch(url, init).catch(
+    () => new Response(JSON.stringify({ error: OFFLINE_MESSAGE }), { status: 503 })
+  );
+}
 const COACH_SEEN_KEY = "signoff_coach_seen";
 
 function ClientReviewInner() {
@@ -41,6 +46,7 @@ function ClientReviewInner() {
 
   const [loading, setLoading] = useState(true);
   const [invalidLink, setInvalidLink] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [gateProject, setGateProject] = useState<GateProjectInfo | null>(null);
   const [bundle, setBundle] = useState<ReviewBundle | null>(null);
 
@@ -55,10 +61,14 @@ function ClientReviewInner() {
   const [switchNameOpen, setSwitchNameOpen] = useState(false);
   const [coachStep, setCoachStep] = useState<number | null>(null);
   const [latestBroadcastLabel, setLatestBroadcastLabel] = useState<string | null>(null);
+  const switchNameTrapRef = useFocusTrap<HTMLDivElement>(switchNameOpen, () =>
+    setSwitchNameOpen(false)
+  );
 
   const loadReviewRoom = useCallback(async () => {
     setLoading(true);
     setInvalidLink(false);
+    setLoadError(null);
     try {
       const res = await fetch(`/api/review/${token}`);
       if (res.status === 404) {
@@ -78,7 +88,8 @@ function ClientReviewInner() {
         setBundle(null);
       }
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : "Terjadi kesalahan.");
+      // Network or server failure: show a retry screen instead of a blank page.
+      setLoadError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setLoading(false);
     }
@@ -123,7 +134,7 @@ function ClientReviewInner() {
 
   /** Refetch the authoritative review state (also refreshes 1-hour signed image URLs). */
   const refreshBundle = useCallback(async (): Promise<ReviewBundle | null> => {
-    const res = await fetch(`/api/review/${token}`);
+    const res = await fetchOrOffline(`/api/review/${token}`);
     if (res.status === 404) {
       setBundle(null);
       setInvalidLink(true);
@@ -179,7 +190,7 @@ function ClientReviewInner() {
     setJoining(true);
     setJoinError(null);
     try {
-      const res = await fetch(`/api/review/${token}/join`, {
+      const res = await fetchOrOffline(`/api/review/${token}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -190,9 +201,7 @@ function ClientReviewInner() {
       const data = await res.json().catch(() => ({}));
       if (res.status === 429) {
         setRateLimitSeconds(15 * 60);
-        setJoinError(
-          data.error || "Terlalu banyak percobaan passcode. Coba lagi dalam 15 menit."
-        );
+        setJoinError(data.error || "Terlalu banyak percobaan passcode. Coba lagi dalam 15 menit.");
         return;
       }
       if (!res.ok) {
@@ -214,7 +223,7 @@ function ClientReviewInner() {
 
   async function handleCreatePin(frameId: string, input: PendingPinInput): Promise<PinRecord> {
     try {
-      const res = await fetch(`/api/review/${token}/pins`, {
+      const res = await fetchOrOffline(`/api/review/${token}/pins`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -254,7 +263,7 @@ function ClientReviewInner() {
   }
 
   async function handleSubmitDrafts() {
-    const res = await fetch(`/api/review/${token}/pins/submit`, { method: "POST" });
+    const res = await fetchOrOffline(`/api/review/${token}/pins/submit`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       showToast({
@@ -273,7 +282,7 @@ function ClientReviewInner() {
   }
 
   async function handleChangePinStatus(pinId: string, status: PinStatus) {
-    const res = await fetch(`/api/review/${token}/pins/${pinId}`, {
+    const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
@@ -290,16 +299,14 @@ function ClientReviewInner() {
       prev
         ? {
             ...prev,
-            pins: prev.pins.map((p) =>
-              p.id === pinId ? { ...p, status: data.pin.status } : p
-            ),
+            pins: prev.pins.map((p) => (p.id === pinId ? { ...p, status: data.pin.status } : p)),
           }
         : prev
     );
   }
 
   async function handleDeletePin(pinId: string) {
-    const res = await fetch(`/api/review/${token}/pins/${pinId}`, {
+    const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}`, {
       method: "DELETE",
     });
     const data = await res.json().catch(() => ({}));
@@ -308,15 +315,13 @@ function ClientReviewInner() {
         message: data.error || "Gagal menghapus pin.",
         tone: "error",
       });
-      return;
+      throw new Error(data.error || "Gagal menghapus pin.");
     }
-    setBundle((prev) =>
-      prev ? { ...prev, pins: prev.pins.filter((p) => p.id !== pinId) } : prev
-    );
+    setBundle((prev) => (prev ? { ...prev, pins: prev.pins.filter((p) => p.id !== pinId) } : prev));
   }
 
   async function handleAddReply(pinId: string, body: string) {
-    const res = await fetch(`/api/review/${token}/pins/${pinId}/comments`, {
+    const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}/comments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body }),
@@ -327,7 +332,7 @@ function ClientReviewInner() {
         message: data.error || "Gagal mengirim balasan.",
         tone: "error",
       });
-      return;
+      throw new Error(data.error || "Gagal mengirim balasan.");
     }
     const created = data.comment as PinCommentRecord;
     setBundle((prev) =>
@@ -350,7 +355,7 @@ function ClientReviewInner() {
   }
 
   async function handleEditComment(commentId: string, body: string) {
-    const res = await fetch(`/api/review/${token}/comments/${commentId}`, {
+    const res = await fetchOrOffline(`/api/review/${token}/comments/${commentId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body }),
@@ -361,7 +366,7 @@ function ClientReviewInner() {
         message: data.error || "Gagal mengedit komentar.",
         tone: "error",
       });
-      return;
+      throw new Error(data.error || "Gagal mengedit komentar.");
     }
     setBundle((prev) =>
       prev
@@ -369,9 +374,7 @@ function ClientReviewInner() {
             ...prev,
             pins: prev.pins.map((p) => ({
               ...p,
-              comments: p.comments.map((c) =>
-                c.id === commentId ? { ...c, ...data.comment } : c
-              ),
+              comments: p.comments.map((c) => (c.id === commentId ? { ...c, ...data.comment } : c)),
             })),
           }
         : prev
@@ -379,7 +382,7 @@ function ClientReviewInner() {
   }
 
   async function handleDeleteComment(commentId: string) {
-    const res = await fetch(`/api/review/${token}/comments/${commentId}`, {
+    const res = await fetchOrOffline(`/api/review/${token}/comments/${commentId}`, {
       method: "DELETE",
     });
     const data = await res.json().catch(() => ({}));
@@ -404,7 +407,7 @@ function ClientReviewInner() {
   }
 
   async function handleApproveVersion(versionId: string, confirmName: string) {
-    const res = await fetch(`/api/review/${token}/versions/${versionId}/approve`, {
+    const res = await fetchOrOffline(`/api/review/${token}/versions/${versionId}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ confirmName, agreed: true }),
@@ -431,12 +434,7 @@ function ClientReviewInner() {
   }
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F3EF] text-[#141414]">
-        <img src="/brand/signoff-mark.svg" alt="SignOff" className="h-8 w-8 animate-pulse" />
-        <p className="mt-3 text-sm text-[#52524E]">Menyiapkan ruang review...</p>
-      </div>
-    );
+    return <WorkspaceSkeleton label="Menyiapkan ruang review" />;
   }
 
   // S07b Invalid / Rotated Link Screen
@@ -444,15 +442,11 @@ function ClientReviewInner() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F3EF] px-6 text-center text-[#141414]">
         <div className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-7 shadow-sm">
-          <img
-            src="/brand/signoff-lockup-light.svg"
-            alt="SignOff"
-            className="mx-auto h-7"
-          />
+          <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="mx-auto h-7" />
           <h1 className="mt-5 text-xl font-bold">Link ini sudah tidak aktif</h1>
           <p className="mt-2 text-sm leading-relaxed text-[#52524E]">
-            Link review mungkin sudah diperbarui oleh desainer atau proyek telah dihapus.
-            Minta link terbaru dari desainer kamu lewat WhatsApp.
+            Link review mungkin sudah diperbarui oleh desainer atau proyek telah dihapus. Minta link
+            terbaru dari desainer kamu lewat WhatsApp.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <Link
@@ -483,7 +477,7 @@ function ClientReviewInner() {
         <div className="w-full max-w-md rounded-xl border border-[#C9C9C0] bg-white p-6 shadow-md sm:p-7">
           <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-6" />
 
-          <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-[#52524E]">
+          <p className="mt-5 text-xs font-semibold tracking-wider text-[#52524E] uppercase">
             {gateProject.studio_name
               ? `${gateProject.studio_name} mengundang kamu untuk review:`
               : "Kamu diundang untuk mereview desain:"}
@@ -491,14 +485,15 @@ function ClientReviewInner() {
           <h1 className="mt-1 text-xl font-bold">{gateProject.title}</h1>
 
           {gateProject.review_due_at && (
-            <p className="mt-2 inline-block rounded bg-[#FAFAF8] px-2.5 py-1 text-xs font-medium text-[#52524E] border border-[#DFDFD8]">
+            <p className="mt-2 inline-block rounded border border-[#DFDFD8] bg-[#FAFAF8] px-2.5 py-1 text-xs font-medium text-[#52524E]">
               Target review: {formatDeadlineDate(gateProject.review_due_at)}
             </p>
           )}
 
           {gateProject.archived_at && (
             <div className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Proyek ini sedang diarsip (hanya baca). Kamu tetap bisa melihat desain dan riwayat ACC.
+              Proyek ini sedang diarsip (hanya baca). Kamu tetap bisa melihat desain dan riwayat
+              ACC.
             </div>
           )}
 
@@ -520,7 +515,10 @@ function ClientReviewInner() {
 
             {gateProject.has_passcode && (
               <div>
-                <label htmlFor="guest-passcode" className="flex items-center gap-1.5 text-xs font-semibold">
+                <label
+                  htmlFor="guest-passcode"
+                  className="flex items-center gap-1.5 text-xs font-semibold"
+                >
                   <Lock className="h-3.5 w-3.5 text-[#52524E]" />
                   Passcode 4 Digit dari Desainer
                 </label>
@@ -563,12 +561,46 @@ function ClientReviewInner() {
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#141414]" aria-hidden="true" />
             Tanpa daftar akun, langsung beri tanda dan catatan di desain.
           </p>
+          <p className="mt-2 text-[11px] text-[#52524E]">
+            Nama dan komentarmu disimpan untuk proyek ini.{" "}
+            <Link
+              href="/privasi"
+              className="font-semibold text-[#141414] underline underline-offset-2"
+            >
+              Kebijakan privasi
+            </Link>
+          </p>
         </div>
       </div>
     );
   }
 
-  if (!bundle) return null;
+  if (!bundle) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F3F3EF] px-4 text-[#141414]">
+        <div className="w-full max-w-md text-center">
+          <img
+            src="/brand/signoff-mark.svg"
+            alt=""
+            aria-hidden="true"
+            className="mx-auto h-9 w-9"
+          />
+          <h1 className="mt-5 text-xl font-bold">Ruang review belum bisa dibuka</h1>
+          <p className="mt-2 text-sm text-[#52524E]">
+            {loadError || "Terjadi kesalahan saat memuat."} Periksa koneksi internet kamu, lalu coba
+            lagi.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadReviewRoom()}
+            className="mt-6 inline-flex min-h-[44px] items-center rounded bg-[#141414] px-5 text-sm font-semibold text-[#F3F3EF] hover:bg-neutral-800"
+          >
+            Coba lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const clientUtilityBar = (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 sm:px-4">
@@ -586,9 +618,7 @@ function ClientReviewInner() {
         </button>
       </div>
       {bundle.project.studio_name && (
-        <span className="text-[11px] text-slate-400">
-          Oleh {bundle.project.studio_name}
-        </span>
+        <span className="text-[11px] text-slate-400">Oleh {bundle.project.studio_name}</span>
       )}
     </div>
   );
@@ -681,6 +711,9 @@ function ClientReviewInner() {
           <div
             role="dialog"
             aria-modal="true"
+            aria-label="Ganti nama"
+            ref={switchNameTrapRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
           >

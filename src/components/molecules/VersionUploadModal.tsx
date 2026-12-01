@@ -9,6 +9,7 @@ import {
   MAX_FRAMES_PER_VERSION,
   MAX_FRAME_BYTES,
 } from "@/lib/upload/design-upload";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 const ACCEPTED_TYPES = new Set(Object.keys(ALLOWED_UPLOAD_MIME));
 const MAX_BYTES = MAX_FRAME_BYTES;
@@ -33,7 +34,8 @@ interface VersionUploadModalProps {
 function readImageDimensions(url: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth || 1280, height: img.naturalHeight || 800 });
+    img.onload = () =>
+      resolve({ width: img.naturalWidth || 1280, height: img.naturalHeight || 800 });
     img.onerror = () => resolve({ width: 1280, height: 800 });
     img.src = url;
   });
@@ -77,7 +79,7 @@ export function VersionUploadModal({
 
     for (const file of Array.from(fileList)) {
       if (!ACCEPTED_TYPES.has(file.type)) {
-        nextWarnings.push(`"${file.name}" ditolak — gunakan PNG, JPG, atau WebP.`);
+        nextWarnings.push(`"${file.name}" ditolak. Gunakan PNG, JPG, atau WebP.`);
         continue;
       }
       if (file.size > MAX_BYTES) {
@@ -85,12 +87,15 @@ export function VersionUploadModal({
         continue;
       }
       if (currentCount + added.length >= MAX_FRAMES_PER_VERSION) {
-        nextWarnings.push(`Maksimal ${MAX_FRAMES_PER_VERSION} frame per versi. "${file.name}" tidak ditambahkan.`);
+        nextWarnings.push(
+          `Maksimal ${MAX_FRAMES_PER_VERSION} frame per versi. "${file.name}" tidak ditambahkan.`
+        );
         continue;
       }
       const previewUrl = URL.createObjectURL(file);
       const dims = await readImageDimensions(previewUrl);
-      const baseTitle = file.name.replace(/\.[^.]+$/, "") || `Frame ${currentCount + added.length + 1}`;
+      const baseTitle =
+        file.name.replace(/\.[^.]+$/, "") || `Frame ${currentCount + added.length + 1}`;
       added.push({
         id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         file,
@@ -103,7 +108,12 @@ export function VersionUploadModal({
 
     setWarnings(nextWarnings);
     if (added.length > 0) {
-      setFrames((prev) => [...prev, ...added]);
+      // Two quick drops can both pass the count check while images load; keep the cap anyway.
+      setFrames((prev) => {
+        const merged = [...prev, ...added];
+        merged.slice(MAX_FRAMES_PER_VERSION).forEach((f) => URL.revokeObjectURL(f.previewUrl));
+        return merged.slice(0, MAX_FRAMES_PER_VERSION);
+      });
     }
   }, []);
 
@@ -128,19 +138,12 @@ export function VersionUploadModal({
       }
       void addFilesRef.current(pastedImages);
     }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !uploading) {
-        onClose();
-      }
-    }
     window.addEventListener("paste", onPaste);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("paste", onPaste);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, uploading, onClose]);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [open]);
 
+  // Esc closes, except mid-upload (closing then would hide the progress and the error).
+  const trapRef = useFocusTrap<HTMLFormElement>(open, uploading ? undefined : onClose);
   if (!open) return null;
 
   function moveFrame(index: number, delta: -1 | 1) {
@@ -173,7 +176,11 @@ export function VersionUploadModal({
       setFrames([]);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload gagal. File tetap tersimpan untuk dicoba ulang.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Upload gagal. File tetap tersimpan untuk dicoba ulang."
+      );
     } finally {
       setUploading(false);
     }
@@ -195,6 +202,8 @@ export function VersionUploadModal({
     >
       <form
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
@@ -204,8 +213,8 @@ export function VersionUploadModal({
           Upload versi baru (<span className="font-mono-data">v{nextVersionNumber}</span>)
         </h2>
         <p className="mt-1 text-xs text-[#52524E]">
-          Seret file <span className="font-mono-data">PNG/JPG/WebP</span> (maks 10 MB), pilih file, atau tekan{" "}
-          <span className="font-mono-data">Ctrl+V</span> dari clipboard.
+          Seret file <span className="font-mono-data">PNG/JPG/WebP</span> (maks 10 MB), pilih file,
+          atau tekan <span className="font-mono-data">Ctrl+V</span> dari clipboard.
         </p>
 
         <label
@@ -233,7 +242,10 @@ export function VersionUploadModal({
         </label>
 
         {warnings.length > 0 && (
-          <div className="mt-3 space-y-1 rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <div
+            className="mt-3 space-y-1 rounded border border-[#141414]/30 bg-[#F3F3EF] p-2.5 text-xs text-[#141414]"
+            role="status"
+          >
             {warnings.map((w, i) => (
               <p key={i}>{w}</p>
             ))}
@@ -241,8 +253,9 @@ export function VersionUploadModal({
         )}
 
         {hasDupTitles && (
-          <p className="mt-2 text-xs text-amber-700">
-            Catatan: ada judul frame yang sama (diperbolehkan, tapi bisa membingungkan saat Before/After).
+          <p className="mt-2 text-xs text-[#52524E]">
+            Catatan: ada judul frame yang sama (diperbolehkan, tapi bisa membingungkan saat
+            Before/After).
           </p>
         )}
 
@@ -316,9 +329,7 @@ export function VersionUploadModal({
           />
         </div>
 
-        {error && (
-          <InlineError className="mt-2">{error}</InlineError>
-        )}
+        {error && <InlineError className="mt-2">{error}</InlineError>}
 
         <div className="mt-4 flex justify-end gap-2">
           <button

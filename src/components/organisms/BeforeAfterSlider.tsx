@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, X } from "lucide-react";
 import type { DesignFrameRecord, DesignVersionRecord } from "@/lib/domain/types";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface BeforeAfterSliderProps {
   open: boolean;
@@ -24,9 +25,7 @@ export function BeforeAfterSlider({
     [versions]
   );
 
-  const [beforeVersionId, setBeforeVersionId] = useState<string>(
-    sortedVersions[0]?.id ?? ""
-  );
+  const [beforeVersionId, setBeforeVersionId] = useState<string>(sortedVersions[0]?.id ?? "");
   const [afterVersionId, setAfterVersionId] = useState<string>(
     sortedVersions[sortedVersions.length - 1]?.id ?? ""
   );
@@ -54,11 +53,10 @@ export function BeforeAfterSlider({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  const trapRef = useFocusTrap<HTMLDivElement>(open);
   if (!open) return null;
 
-  const activeTitle = frameTitles.includes(selectedTitle)
-    ? selectedTitle
-    : frameTitles[0] || "";
+  const activeTitle = frameTitles.includes(selectedTitle) ? selectedTitle : frameTitles[0] || "";
 
   const beforeVersion = sortedVersions.find((v) => v.id === beforeVersionId) ?? sortedVersions[0];
   const afterVersion =
@@ -76,8 +74,7 @@ export function BeforeAfterSlider({
     beforeFrame &&
     afterFrame &&
     Math.abs(
-      beforeFrame.width_px / beforeFrame.height_px -
-        afterFrame.width_px / afterFrame.height_px
+      beforeFrame.width_px / beforeFrame.height_px - afterFrame.width_px / afterFrame.height_px
     ) > 0.03;
 
   function updateFromPointer(clientX: number) {
@@ -95,6 +92,8 @@ export function BeforeAfterSlider({
     >
       <div
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         aria-label="Perbandingan Before After"
         className="w-full max-w-4xl rounded-xl border border-slate-700 bg-[#0F172A] p-4 text-[#F8FAFC] shadow-2xl sm:p-5"
@@ -171,7 +170,8 @@ export function BeforeAfterSlider({
         <div className="mt-4 max-h-[68vh] overflow-auto">
           {!beforeFrame || !afterFrame ? (
             <div className="rounded-lg border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-300">
-              Frame &ldquo;{activeTitle}&rdquo; hanya ada di salah satu versi. Pilih frame lain di atas.
+              Frame &ldquo;{activeTitle}&rdquo; hanya ada di salah satu versi. Pilih frame lain di
+              atas.
             </div>
           ) : (
             <div
@@ -190,7 +190,7 @@ export function BeforeAfterSlider({
                 if (e.key === "ArrowLeft") setSplit((s) => Math.max(2, s - 4));
                 if (e.key === "ArrowRight") setSplit((s) => Math.min(98, s + 4));
               }}
-              className="relative mx-auto w-full max-w-3xl select-none overflow-hidden rounded-lg border border-slate-700 focus:outline-none"
+              className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-lg border border-slate-700 select-none focus:outline-none"
             >
               <img
                 src={afterFrame.signed_url || afterFrame.image_path}
@@ -214,16 +214,16 @@ export function BeforeAfterSlider({
                   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 }}
                 style={{ left: `${split}%` }}
-                className="absolute bottom-0 top-0 z-10 w-0.5 cursor-ew-resize bg-[#F3F3EF] shadow-[0_0_0_1px_#141414]"
+                className="absolute top-0 bottom-0 z-10 w-0.5 cursor-ew-resize bg-[#F3F3EF] shadow-[0_0_0_1px_#141414]"
               >
-                <div className="absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F3F3EF] bg-[#141414] text-[#F3F3EF] shadow-lg">
+                <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F3F3EF] bg-[#141414] text-[#F3F3EF] shadow-lg">
                   <ArrowLeftRight className="h-4 w-4" />
                 </div>
               </div>
-              <span className="font-mono-data absolute left-2.5 top-2.5 rounded bg-[#141414]/85 px-2 py-0.5 text-[11px] font-semibold text-[#F3F3EF]">
+              <span className="font-mono-data absolute top-2.5 left-2.5 rounded bg-[#141414]/85 px-2 py-0.5 text-[11px] font-semibold text-[#F3F3EF]">
                 {beforeVersion?.label} (Before)
               </span>
-              <span className="font-mono-data absolute right-2.5 top-2.5 rounded bg-[#141414]/85 px-2 py-0.5 text-[11px] font-semibold text-[#F3F3EF]">
+              <span className="font-mono-data absolute top-2.5 right-2.5 rounded bg-[#141414]/85 px-2 py-0.5 text-[11px] font-semibold text-[#F3F3EF]">
                 {afterVersion?.label} (After)
               </span>
             </div>

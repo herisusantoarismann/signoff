@@ -21,15 +21,15 @@ const STATUS_BADGE_STYLES: Record<BadgeStatus, { classes: string; label: string 
   // Version states other than approved stay neutral: pin-status colours mean pin states only.
   in_review: {
     classes: "border border-[#C9C9C0] bg-white text-[#52524E]",
-    label: "In Review",
+    label: "Menunggu review",
   },
   changes_requested: {
     classes: "border border-[#141414] bg-white text-[#141414]",
-    label: "Revisi",
+    label: "Revisi diminta",
   },
   approved: {
     classes: "bg-[#10B981]/15 text-emerald-700",
-    label: "Approved",
+    label: "Sudah ACC",
   },
 };
 

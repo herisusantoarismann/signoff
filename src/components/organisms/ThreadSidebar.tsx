@@ -12,6 +12,7 @@ import {
   type PinStatus,
   type ProjectActivityRecord,
 } from "@/lib/domain/types";
+import { describeActivity } from "@/lib/utils/activity";
 
 interface ThreadSidebarProps {
   pins: PinRecord[];
@@ -97,17 +98,21 @@ export function ThreadSidebar({
     e.preventDefault();
     const text = (replyDrafts[pinId] ?? "").trim();
     if (!text) return;
-    await onAddReply(pinId, text);
-    setReplyDrafts((prev) => ({ ...prev, [pinId]: "" }));
+    try {
+      await onAddReply(pinId, text);
+      setReplyDrafts((prev) => ({ ...prev, [pinId]: "" }));
+    } catch {
+      // The page already said why; keep the typed reply so it can be sent again.
+    }
   }
 
   return (
     <aside
       aria-label="Daftar feedback dan komentar"
-      className={`flex flex-col border-[#DFDFD8] bg-white text-[#141414] md:static md:h-auto md:w-[290px] lg:w-[340px] xl:w-[360px] md:rounded-none md:border-l md:border-t-0 md:shadow-none ${
+      className={`flex flex-col border-[#DFDFD8] bg-white text-[#141414] md:static md:h-auto md:w-[290px] md:rounded-none md:border-t-0 md:border-l md:shadow-none lg:w-[340px] xl:w-[360px] ${
         mobileSheetOpen
-          ? "fixed bottom-0 left-0 right-0 z-30 max-h-[70dvh] rounded-t-2xl border-t shadow-2xl pb-[env(safe-area-inset-bottom)] md:max-h-none md:pb-0"
-          : "fixed bottom-0 left-0 right-0 z-30 h-auto rounded-t-2xl border-t shadow-2xl pb-[env(safe-area-inset-bottom)] md:pb-0"
+          ? "fixed right-0 bottom-0 left-0 z-30 max-h-[70dvh] rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] shadow-2xl md:max-h-none md:pb-0"
+          : "fixed right-0 bottom-0 left-0 z-30 h-auto rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] shadow-2xl md:pb-0"
       }`}
     >
       {/* Mobile Bottom Sheet Handle */}
@@ -184,7 +189,7 @@ export function ThreadSidebar({
             {activities.slice(0, activityLimit).map((act) => (
               <div key={act.id} className="rounded border border-[#DFDFD8] p-2.5 text-xs">
                 <p className="text-[#141414]">
-                  <strong>{act.actor_name}</strong> · {act.action_type.replaceAll("_", " ")}
+                  <strong>{act.actor_name}</strong> · {describeActivity(act)}
                 </p>
                 <p className="font-mono-data mt-1 text-[11px] text-[#787872]">
                   {formatRelativeTime(act.created_at)}
@@ -211,9 +216,9 @@ export function ThreadSidebar({
                 className="flex-1 rounded border border-[#C9C9C0] bg-white px-2 py-1.5 text-xs"
               >
                 <option value="all">Semua Status</option>
-                <option value="open">Open</option>
-                <option value="in_progress">In Progress</option>
-                <option value="resolved">Resolved</option>
+                <option value="open">{PIN_STATUS_LABELS.open}</option>
+                <option value="in_progress">{PIN_STATUS_LABELS.in_progress}</option>
+                <option value="resolved">{PIN_STATUS_LABELS.resolved}</option>
               </select>
               <select
                 aria-label="Filter kategori"
@@ -278,7 +283,9 @@ export function ThreadSidebar({
                             <span
                               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_BADGE[pin.status]}`}
                             >
-                              <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[pin.status]}`} />
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[pin.status]}`}
+                              />
                               {PIN_STATUS_LABELS[pin.status]}
                             </span>
                           )}
@@ -301,8 +308,12 @@ export function ThreadSidebar({
                       </div>
 
                       <div className="space-y-2">
-                        {pin.comments.map((c) => (
-                          <div key={c.id} className="text-xs">
+                        {pin.comments.map((c, idx) => (
+                          // The first comment is the pin itself; replies sit indented under it.
+                          <div
+                            key={c.id}
+                            className={`text-xs ${idx > 0 ? "ml-3 border-l border-[#C9C9C0] pl-3" : ""}`}
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span>
                                 <strong className="font-semibold">{c.author_name}</strong>
@@ -340,10 +351,7 @@ export function ThreadSidebar({
                             </div>
 
                             {editingCommentId === c.id ? (
-                              <div
-                                className="mt-1 flex gap-1"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                              <div className="mt-1 flex gap-1" onClick={(e) => e.stopPropagation()}>
                                 <input
                                   value={editingBody}
                                   onChange={(e) => setEditingBody(e.target.value)}
@@ -353,8 +361,12 @@ export function ThreadSidebar({
                                   type="button"
                                   onClick={async () => {
                                     if (!editingBody.trim()) return;
-                                    await onEditComment(c.id, editingBody.trim());
-                                    setEditingCommentId(null);
+                                    try {
+                                      await onEditComment(c.id, editingBody.trim());
+                                      setEditingCommentId(null);
+                                    } catch {
+                                      // Keep the edit open with its text; the page showed the error.
+                                    }
                                   }}
                                   className="rounded bg-[#141414] px-2 py-1 text-[11px] font-semibold text-[#F3F3EF]"
                                 >
@@ -363,8 +375,8 @@ export function ThreadSidebar({
                               </div>
                             ) : (
                               <p
-                                className={`mt-0.5 whitespace-pre-wrap break-words ${
-                                  c.deleted_at ? "italic text-[#787872]" : "text-[#141414]"
+                                className={`mt-0.5 break-words whitespace-pre-wrap ${
+                                  c.deleted_at ? "text-[#787872] italic" : "text-[#141414]"
                                 }`}
                               >
                                 {c.deleted_at ? "Komentar dihapus" : c.body}
@@ -416,17 +428,19 @@ export function ThreadSidebar({
                               <>
                                 <button
                                   type="button"
+                                  disabled={pin.status === "in_progress"}
                                   onClick={() => onChangePinStatus(pin.id, "in_progress")}
-                                  className="min-h-[30px] rounded border border-[#C9C9C0] bg-white px-2.5 text-[11px] font-semibold hover:border-[#141414]"
+                                  className="min-h-[30px] rounded border border-[#C9C9C0] bg-white px-2.5 text-[11px] font-semibold hover:border-[#141414] disabled:opacity-40"
                                 >
-                                  In Progress
+                                  Tandai dikerjakan
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={pin.status === "resolved"}
                                   onClick={() => onChangePinStatus(pin.id, "resolved")}
-                                  className="min-h-[30px] rounded border border-[#C9C9C0] bg-white px-2.5 text-[11px] font-semibold hover:border-[#141414]"
+                                  className="min-h-[30px] rounded border border-[#C9C9C0] bg-white px-2.5 text-[11px] font-semibold hover:border-[#141414] disabled:opacity-40"
                                 >
-                                  Resolve
+                                  Tandai selesai
                                 </button>
                                 <button
                                   type="button"

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import { InlineError } from "@/components/atoms/InlineError";
 
 export default function ResetPasswordPage() {
@@ -19,7 +19,7 @@ export default function ResetPasswordPage() {
       setError("Password minimal 6 karakter.");
       return;
     }
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) {
       setError("Supabase belum dikonfigurasi.");
       return;
@@ -51,9 +51,7 @@ export default function ResetPasswordPage() {
           className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-6"
         >
           <h1 className="text-xl font-bold">Buat password baru</h1>
-          {error && (
-            <InlineError className="mt-3">{error}</InlineError>
-          )}
+          {error && <InlineError className="mt-3">{error}</InlineError>}
           <div className="mt-4">
             <label className="block text-xs font-semibold">Password baru</label>
             <input

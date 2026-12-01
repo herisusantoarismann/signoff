@@ -23,6 +23,8 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-mono",
   display: "swap",
+  // Only used for small data labels (v1, timestamps); not worth a preload on every page.
+  preload: false,
 });
 
 export const viewport: Viewport = {
@@ -65,7 +67,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id" className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#F3F3EF] text-[#141414] antialiased font-sans">
+      <body className="min-h-screen bg-[#F3F3EF] font-sans text-[#141414] antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

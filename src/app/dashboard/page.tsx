@@ -45,38 +45,61 @@ export default function DashboardPage() {
   const [deleteTarget, setDeleteTarget] = useState<DashboardProject | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [projRes, accRes] = await Promise.all([
-        fetch("/api/projects"),
-        fetch("/api/account"),
-      ]);
-      if (projRes.status === 401) {
-        router.replace("/login?next=/dashboard");
-        return;
+  const loadData = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      // Silent refreshes keep the list on screen (no skeleton flash, no error banner for a blip).
+      const silent = opts?.silent ?? false;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
       }
-      if (!projRes.ok) {
-        const d = await projRes.json().catch(() => ({}));
-        throw new Error(d.error || "Gagal memuat proyek.");
-      }
-      const projData = await projRes.json();
-      setProjects(projData.projects ?? []);
+      try {
+        const [projRes, accRes] = await Promise.all([
+          fetch("/api/projects"),
+          fetch("/api/account"),
+        ]);
+        if (projRes.status === 401) {
+          router.replace("/login?next=/dashboard");
+          return;
+        }
+        if (!projRes.ok) {
+          const d = await projRes.json().catch(() => ({}));
+          throw new Error(d.error || "Gagal memuat proyek.");
+        }
+        const projData = await projRes.json();
+        setProjects(projData.projects ?? []);
 
-      if (accRes.ok) {
-        const acc = await accRes.json();
-        setAccountLabel(acc.studio_name || acc.email || "Akun");
+        if (accRes.ok) {
+          const acc = await accRes.json();
+          setAccountLabel(acc.studio_name || acc.email || "Akun");
+        }
+      } catch (err) {
+        if (!silent) setError(err instanceof Error ? err.message : "Gagal memuat data.");
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat data.");
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
+    },
+    [router]
+  );
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  // Keep "N baru" badges current: refresh when the tab comes back into view, and every minute
+  // while it is visible. No realtime subscription is needed for a list view.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadData({ silent: true });
+    };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
   }, [loadData]);
 
   async function toggleArchive(proj: DashboardProject, archived: boolean) {
@@ -84,8 +107,8 @@ export default function DashboardPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archived }),
-    });
-    if (!res.ok) {
+    }).catch(() => null);
+    if (!res || !res.ok) {
       showToast({ message: "Gagal mengubah status arsip.", tone: "error" });
       return;
     }
@@ -107,7 +130,7 @@ export default function DashboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirmTitle }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast({ message: data.error || "Gagal menghapus proyek.", tone: "error" });
         return;
@@ -115,6 +138,8 @@ export default function DashboardPage() {
       setDeleteTarget(null);
       await loadData();
       showToast({ message: "Proyek dihapus permanen.", tone: "info" });
+    } catch {
+      showToast({ message: "Koneksi gagal. Coba lagi.", tone: "error" });
     } finally {
       setBusyDelete(false);
     }
@@ -146,11 +171,8 @@ export default function DashboardPage() {
       if (statusFilter === "approved" && p.latest_version?.status !== "approved") return false;
     }
     if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      p.title.toLowerCase().includes(q) ||
-      (p.client_name ?? "").toLowerCase().includes(q)
-    );
+    const q = search.trim().toLowerCase();
+    return p.title.toLowerCase().includes(q) || (p.client_name ?? "").toLowerCase().includes(q);
   });
 
   const activeFilterPills: {
@@ -191,7 +213,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setTab("active")}
-              className={`min-h-[36px] rounded px-3.5 text-xs font-semibold border ${
+              className={`min-h-[36px] rounded border px-3.5 text-xs font-semibold ${
                 tab === "active"
                   ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
                   : "border-[#C9C9C0] bg-white text-[#141414]"
@@ -205,7 +227,7 @@ export default function DashboardPage() {
                 setTab("archived");
                 setStatusFilter("all");
               }}
-              className={`min-h-[36px] rounded px-3.5 text-xs font-semibold border ${
+              className={`min-h-[36px] rounded border px-3.5 text-xs font-semibold ${
                 tab === "archived"
                   ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
                   : "border-[#C9C9C0] bg-white text-[#141414]"
@@ -216,12 +238,12 @@ export default function DashboardPage() {
           </div>
 
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#787872]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#787872]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari judul atau nama klien..."
-              className="min-h-[38px] w-full rounded border border-[#C9C9C0] bg-white pl-9 pr-3 text-sm"
+              className="min-h-[38px] w-full rounded border border-[#C9C9C0] bg-white pr-3 pl-9 text-sm"
             />
           </div>
         </div>
@@ -268,7 +290,7 @@ export default function DashboardPage() {
               <InlineError className="justify-center text-sm">{error}</InlineError>
               <button
                 type="button"
-                onClick={loadData}
+                onClick={() => void loadData()}
                 className="mt-3 rounded bg-[#141414] px-4 py-2 text-xs font-semibold text-[#F3F3EF]"
               >
                 Coba lagi
@@ -336,7 +358,14 @@ export default function DashboardPage() {
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <strong className="truncate text-base font-bold">{p.title}</strong>
+                      {/* A real link, so keyboard and screen-reader users can open the project too. */}
+                      <Link
+                        href={`/projects/${p.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="truncate text-base font-bold focus-visible:underline focus-visible:outline-none"
+                      >
+                        {p.title}
+                      </Link>
                       {p.new_feedback_count > 0 && !p.archived_at && (
                         <span className="rounded-full bg-[#141414] px-2 py-0.5 text-[11px] font-bold text-[#F3F3EF]">
                           {badgeCount} baru
@@ -355,7 +384,9 @@ export default function DashboardPage() {
                       </span>
                       <span>{p.open_pin_count} pin open</span>
                       {dueState === "past" && (
-                        <span className="font-semibold text-amber-700">Lewat tenggat</span>
+                        <span className="font-semibold text-[#141414] underline decoration-dotted underline-offset-2">
+                          Lewat tenggat
+                        </span>
                       )}
                       <span>Aktif {formatRelativeTime(p.last_activity_at)}</span>
                     </div>
@@ -365,9 +396,7 @@ export default function DashboardPage() {
                     className="flex flex-wrap items-center gap-2"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {p.latest_version && (
-                      <StatusBadge status={p.latest_version.status} />
-                    )}
+                    {p.latest_version && <StatusBadge status={p.latest_version.status} />}
                     <button
                       type="button"
                       onClick={() => void toggleArchive(p, !p.archived_at)}

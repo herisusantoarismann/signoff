@@ -3,8 +3,9 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { hasSupabaseAuthCookie } from "@/lib/supabase/auth-cookie";
 import { sanitizeNextPath } from "@/lib/security/redirect";
 import { InlineError } from "@/components/atoms/InlineError";
 
@@ -30,13 +31,19 @@ function LoginFormInner() {
   const configured = isSupabaseConfigured();
 
   useEffect(() => {
-    if (!configured) return;
-    const supabase = createBrowserSupabaseClient();
-    supabase?.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        router.replace(safeNextPath);
-      }
-    });
+    // Already signed in? Skip the login form. Without a session cookie there is nothing to
+    // check, so the Supabase SDK is not even downloaded until the user submits the form.
+    if (!configured || !hasSupabaseAuthCookie(document.cookie)) return;
+    let cancelled = false;
+    void loadBrowserSupabaseClient()
+      .then((supabase) => supabase?.auth.getUser())
+      .then((res) => {
+        if (!cancelled && res?.data.user) router.replace(safeNextPath);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [configured, router, safeNextPath]);
 
   useEffect(() => {
@@ -54,9 +61,11 @@ function LoginFormInner() {
       setError("Masukkan email valid dan password minimal 6 karakter.");
       return;
     }
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) {
-      setError("Supabase belum dikonfigurasi (.env.local). Gunakan /demo untuk mencoba tanpa login.");
+      setError(
+        "Supabase belum dikonfigurasi (.env.local). Gunakan /demo untuk mencoba tanpa login."
+      );
       return;
     }
 
@@ -101,16 +110,20 @@ function LoginFormInner() {
       setError("Masukkan email terlebih dahulu.");
       return;
     }
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) {
-      setError("Supabase belum dikonfigurasi (.env.local). Gunakan /demo untuk mencoba tanpa login.");
+      setError(
+        "Supabase belum dikonfigurasi (.env.local). Gunakan /demo untuk mencoba tanpa login."
+      );
       return;
     }
     setBusy(true);
     try {
       const { error: otpErr } = await supabase.auth.signInWithOtp({
         email: trimmedEmail,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}` },
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}`,
+        },
       });
       if (otpErr) {
         setError(otpErr.message);
@@ -131,7 +144,7 @@ function LoginFormInner() {
       setError("Masukkan email kamu.");
       return;
     }
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) {
       setError("Supabase belum dikonfigurasi (.env.local).");
       return;
@@ -153,7 +166,8 @@ function LoginFormInner() {
         <img src="/brand/signoff-mark.svg" alt="" className="mb-4 h-7 w-7" />
         <h1 className="text-xl font-bold">Cek email kamu</h1>
         <p className="mt-2 text-sm text-[#52524E]">
-          Magic link sudah dikirim ke <span className="font-mono-data">{magicSentTo}</span>. Jika link dibuka di HP atau browser lain, proses masuk terjadi di perangkat tersebut.
+          Magic link sudah dikirim ke <span className="font-mono-data">{magicSentTo}</span>. Jika
+          link dibuka di HP atau browser lain, proses masuk terjadi di perangkat tersebut.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           <button
@@ -213,7 +227,9 @@ function LoginFormInner() {
 
           {!configured && (
             <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-              Mode lokal: Supabase belum diatur di <span className="font-mono-data">.env.local</span>. Kamu tetap bisa mencoba seluruh fitur lewat{" "}
+              Mode lokal: Supabase belum diatur di{" "}
+              <span className="font-mono-data">.env.local</span>. Kamu tetap bisa mencoba seluruh
+              fitur lewat{" "}
               <Link href="/demo" className="font-bold underline">
                 /demo
               </Link>
@@ -221,18 +237,21 @@ function LoginFormInner() {
             </div>
           )}
 
-          {error && (
-            <InlineError className="mt-3">{error}</InlineError>
-          )}
+          {error && <InlineError className="mt-3">{error}</InlineError>}
           {info && (
-            <p role="status" className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]">
+            <p
+              role="status"
+              className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]"
+            >
               {info}
             </p>
           )}
 
           <form onSubmit={handlePasswordAuth} className="mt-4 space-y-3">
             <div>
-              <label htmlFor="login-email" className="block text-xs font-semibold">Email</label>
+              <label htmlFor="login-email" className="block text-xs font-semibold">
+                Email
+              </label>
               <input
                 id="login-email"
                 type="email"
@@ -245,7 +264,10 @@ function LoginFormInner() {
             </div>
             <div>
               <label htmlFor="login-password" className="block text-xs font-semibold">
-                Password {tab === "signup" && <span className="font-normal text-[#52524E]">(min 6 karakter)</span>}
+                Password{" "}
+                {tab === "signup" && (
+                  <span className="font-normal text-[#52524E]">(min 6 karakter)</span>
+                )}
               </label>
               <input
                 id="login-password"
@@ -290,6 +312,18 @@ function LoginFormInner() {
               Coba demo interaktif
             </Link>
           </div>
+          {tab === "signup" && (
+            <p className="mt-3 text-xs text-[#52524E]">
+              Dengan mendaftar, kamu menyetujui{" "}
+              <Link
+                href="/privasi"
+                className="font-semibold text-[#141414] underline underline-offset-2"
+              >
+                kebijakan privasi
+              </Link>{" "}
+              SignOff.
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -297,8 +331,12 @@ function LoginFormInner() {
           <p className="mt-1 text-xs text-[#52524E]">
             Masukkan email untuk menerima link pengaturan ulang password.
           </p>
+          {error && <InlineError className="mt-3">{error}</InlineError>}
           {info && (
-            <p role="status" className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]">
+            <p
+              role="status"
+              className="mt-3 rounded border border-[#141414] bg-[#F3F3EF] px-3 py-2 text-xs text-[#141414]"
+            >
               {info}
             </p>
           )}
@@ -321,7 +359,11 @@ function LoginFormInner() {
           </form>
           <button
             type="button"
-            onClick={() => setTab("login")}
+            onClick={() => {
+              setTab("login");
+              setError(null);
+              setInfo(null);
+            }}
             className="mt-3 w-full text-center text-xs text-[#52524E] hover:underline"
           >
             Kembali ke Masuk
@@ -341,7 +383,9 @@ export default function LoginPage() {
         </Link>
       </header>
       <main className="flex flex-1 items-center justify-center p-4">
-        <Suspense fallback={<div className="h-64 w-full max-w-md animate-pulse rounded-lg bg-white" />}>
+        <Suspense
+          fallback={<div className="h-64 w-full max-w-md animate-pulse rounded-lg bg-white" />}
+        >
           <LoginFormInner />
         </Suspense>
       </main>

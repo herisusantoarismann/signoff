@@ -17,9 +17,7 @@ export default function GlobalErrorPage({
         Maaf, halaman gagal dimuat dengan benar. Silakan coba muat ulang.
       </p>
       {error.digest && (
-        <p className="font-mono-data mt-2 text-xs text-[#787872]">
-          Ref: {error.digest}
-        </p>
+        <p className="font-mono-data mt-2 text-xs text-[#787872]">Ref: {error.digest}</p>
       )}
       <button
         type="button"

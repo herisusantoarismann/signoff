@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Check, Copy, RefreshCw, X } from "lucide-react";
 import { buildWhatsAppShareUrl } from "@/lib/utils/wa-summary";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface SharePanelProps {
   open: boolean;
@@ -14,6 +15,8 @@ interface SharePanelProps {
   onUpdatePasscode: (newPasscode: string | null) => Promise<void>;
   onRotateToken: () => Promise<void>;
   onClose: () => void;
+  /** Link to show instead of /r/{shareToken} (the demo shares /demo). */
+  reviewUrlOverride?: string;
 }
 
 export function SharePanel({
@@ -25,6 +28,7 @@ export function SharePanel({
   onUpdatePasscode,
   onRotateToken,
   onClose,
+  reviewUrlOverride,
 }: SharePanelProps) {
   const [copied, setCopied] = useState(false);
   const [newPasscode, setNewPasscode] = useState("");
@@ -32,10 +36,11 @@ export function SharePanel({
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const reviewUrl = `${origin}/r/${shareToken}`;
+  const reviewUrl = reviewUrlOverride ?? `${origin}/r/${shareToken}`;
 
   async function handleCopy() {
     try {
@@ -55,6 +60,8 @@ export function SharePanel({
       >
         <div
           role="dialog"
+          ref={trapRef}
+          tabIndex={-1}
           aria-modal="true"
           onClick={(e) => e.stopPropagation()}
           className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"

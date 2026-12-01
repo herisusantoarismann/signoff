@@ -1,16 +1,10 @@
 "use client";
 
 import React from "react";
-import { Copy } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { formatIndonesianDateTime } from "@/lib/utils/dates";
-import type { DesignVersionRecord } from "@/lib/domain/types";
-
-const SOURCE_LABELS: Record<string, string> = {
-  whatsapp: "WhatsApp",
-  email: "email",
-  meeting: "meeting",
-  other: "lainnya",
-};
+import { buildWhatsAppTextUrl } from "@/lib/utils/wa-summary";
+import { approvalSourceLabel, type DesignVersionRecord } from "@/lib/domain/types";
 
 interface SignOffSealProps {
   version: DesignVersionRecord;
@@ -35,9 +29,9 @@ export function buildSignOffProofText(params: {
     `*Bukti ACC: ${projectTitle}*`,
     `Versi: ${version.label}`,
     recorded
-      ? `ACC dari: ${version.approved_by_name ?? "-"} (dicatat oleh desainer via ${
-          SOURCE_LABELS[version.approval_source ?? "other"] ?? "lainnya"
-        })`
+      ? `ACC dari: ${version.approved_by_name ?? "-"} (dicatat oleh desainer via ${approvalSourceLabel(
+          version.approval_source
+        )})`
       : `Disetujui oleh: ${version.approved_by_name ?? "-"}`,
     `Waktu: ${when}`,
   ];
@@ -61,12 +55,12 @@ export function SignOffSeal({
 }: SignOffSealProps) {
   const recorded = version.approval_method === "owner_recorded";
   const when = version.approved_at ? formatIndonesianDateTime(version.approved_at) : "";
+  const proofText = buildSignOffProofText({ projectTitle, version, reviewUrl });
+  const waProofUrl = buildWhatsAppTextUrl(proofText);
 
   async function copyProof() {
     try {
-      await navigator.clipboard.writeText(
-        buildSignOffProofText({ projectTitle, version, reviewUrl })
-      );
+      await navigator.clipboard.writeText(proofText);
       onCopied();
     } catch {
       onCopyFailed();
@@ -81,41 +75,55 @@ export function SignOffSeal({
       <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
         {/* The logo's sign-off block, as the seal itself */}
         <div aria-hidden="true" className="relative mt-0.5 h-11 w-11 shrink-0 bg-[#F3F3EF]">
-          <span className="absolute bottom-1.5 right-1.5 h-2 w-2 rounded-full bg-[#10B981]" />
+          <span className="absolute right-1.5 bottom-1.5 h-2 w-2 rounded-full bg-[#10B981]" />
         </div>
 
         <div className="min-w-0 flex-1">
           <p className="text-xs text-[#F3F3EF]/70">
-            <span className="font-mono-data font-semibold text-[#F3F3EF]">ACC · {version.label}</span>
+            <span className="font-mono-data font-semibold text-[#F3F3EF]">
+              ACC · {version.label}
+            </span>
             {" · "}
             {recorded ? "Dicatat oleh desainer" : "Disetujui lewat link review"}
           </p>
-          <p className="mt-0.5 truncate text-lg font-bold leading-tight sm:text-xl">
+          <p className="mt-0.5 truncate text-lg leading-tight font-bold sm:text-xl">
             {version.approved_by_name}
           </p>
           <p className="mt-1 text-sm text-[#F3F3EF]/85">
             <span className="font-mono-data">{when}</span>
             {recorded && version.approval_source && (
-              <> · via {SOURCE_LABELS[version.approval_source] ?? "lainnya"}</>
+              <> · via {approvalSourceLabel(version.approval_source)}</>
             )}
           </p>
-          {version.approval_statement && (
+          {(version.approval_statement || version.approval_note) && (
             <p className="mt-2 max-w-[65ch] text-sm text-[#F3F3EF]/85">
-              &ldquo;{version.approval_statement}&rdquo;
-              {version.approval_note && <> Catatan: {version.approval_note}</>}
+              {version.approval_statement && <>&ldquo;{version.approval_statement}&rdquo;</>}
+              {version.approval_statement && version.approval_note && " "}
+              {version.approval_note && <>Catatan: {version.approval_note}</>}
             </p>
           )}
           <p className="mt-2 text-xs text-[#F3F3EF]/70">{nextStepHint}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={copyProof}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded border border-[#F3F3EF] px-4 text-sm font-semibold text-[#F3F3EF] transition hover:bg-[#F3F3EF] hover:text-[#141414] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3F3EF] sm:w-auto"
-        >
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          Salin bukti ACC ke WA
-        </button>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <a
+            href={waProofUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded bg-[#F3F3EF] px-4 text-sm font-semibold text-[#141414] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3F3EF] sm:flex-initial"
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            Kirim ke WA
+          </a>
+          <button
+            type="button"
+            onClick={copyProof}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded border border-[#F3F3EF] px-4 text-sm font-semibold text-[#F3F3EF] transition hover:bg-[#F3F3EF] hover:text-[#141414] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3F3EF] sm:flex-initial"
+          >
+            <Copy className="h-4 w-4" aria-hidden="true" />
+            Salin bukti ACC ke WA
+          </button>
+        </div>
       </div>
     </section>
   );

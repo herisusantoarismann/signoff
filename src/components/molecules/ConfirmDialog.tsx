@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Trash2 } from "lucide-react";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const trapRef = useFocusTrap<HTMLDivElement>(open, onCancel);
   if (!open) return null;
 
   return (
@@ -33,6 +35,8 @@ export function ConfirmDialog({
     >
       <div
         role="alertdialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"

@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Settings } from "lucide-react";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 
 function truncateMiddle(value: string, max = 22): string {
   if (value.length <= max) return value;
@@ -23,9 +23,27 @@ interface OwnerHeaderProps {
 export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderProps) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // Close the account menu on Esc or a click anywhere outside it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   async function handleSignOut() {
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -42,23 +60,17 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
             alt="SignOff"
             className="hidden h-6 w-auto sm:block"
           />
-          <img
-            src="/brand/signoff-mark.svg"
-            alt="SignOff"
-            className="block h-6 w-6 sm:hidden"
-          />
+          <img src="/brand/signoff-mark.svg" alt="SignOff" className="block h-6 w-6 sm:hidden" />
         </Link>
         {breadcrumb && (
           <>
             <span className="text-[#C9C9C0]">/</span>
-            <span className="truncate text-sm font-semibold text-[#141414]">
-              {breadcrumb}
-            </span>
+            <span className="truncate text-sm font-semibold text-[#141414]">{breadcrumb}</span>
           </>
         )}
       </div>
 
-      <div className="relative flex items-center gap-2">
+      <div ref={menuRef} className="relative flex items-center gap-2">
         <Link
           href="/demo"
           className="hidden rounded px-2.5 py-1.5 text-xs font-medium text-[#52524E] hover:bg-[#F3F3EF] sm:inline-flex"
@@ -68,6 +80,8 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
         <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
           className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[#DFDFD8] bg-[#FAFAF8] px-3 text-xs font-semibold text-[#141414] hover:border-[#141414]"
         >
           <span>{truncateMiddle(accountLabel)}</span>
@@ -75,7 +89,7 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
         </button>
 
         {menuOpen && (
-          <div className="absolute right-0 top-full mt-1.5 w-48 rounded-md border border-[#C9C9C0] bg-white py-1 shadow-lg">
+          <div className="absolute top-full right-0 mt-1.5 w-48 rounded-md border border-[#C9C9C0] bg-white py-1 shadow-lg">
             <Link
               href="/settings"
               onClick={() => setMenuOpen(false)}

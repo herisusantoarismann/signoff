@@ -6,13 +6,19 @@ import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Columns2,
   MessageSquare,
   MoreHorizontal,
   Share2,
   Upload,
 } from "lucide-react";
-import { DesignCanvas, type CanvasTool, type PendingPinInput } from "@/components/organisms/DesignCanvas";
+import {
+  DesignCanvas,
+  type CanvasTool,
+  type PendingPinInput,
+} from "@/components/organisms/DesignCanvas";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
 import { SignOffSeal } from "@/components/molecules/SignOffSeal";
 import { PresenceAvatars, type PresenceMember } from "@/components/atoms/PresenceAvatars";
@@ -43,14 +49,8 @@ const ConfirmDialog = dynamic(
   { ssr: false }
 );
 import { useToast } from "@/components/providers/ToastProvider";
-import { buildAutoReleaseNotes } from "@/lib/utils/release-notes";
 import { formatDeadlineDate, getDeadlineState } from "@/lib/utils/dates";
-import type {
-  ApprovalSource,
-  PinRecord,
-  PinStatus,
-  ReviewBundle,
-} from "@/lib/domain/types";
+import type { ApprovalSource, PinRecord, PinStatus, ReviewBundle } from "@/lib/domain/types";
 
 interface ReviewWorkspaceProps {
   bundle: ReviewBundle;
@@ -71,11 +71,18 @@ interface ReviewWorkspaceProps {
   onEditComment: (commentId: string, body: string) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
   onApproveVersion?: (versionId: string, confirmName: string) => Promise<void>;
-  onRecordApproval?: (versionId: string, data: { clientName: string; source: ApprovalSource; note: string }) => Promise<void>;
+  onRecordApproval?: (
+    versionId: string,
+    data: { clientName: string; source: ApprovalSource; note: string }
+  ) => Promise<void>;
   onOpenUploadModal?: () => void;
   onOpenShareModal?: () => void;
-  onSwitchVersionStatus?: (versionId: string, nextStatus: "in_review" | "changes_requested") => Promise<void>;
+  onSwitchVersionStatus?: (
+    versionId: string,
+    nextStatus: "in_review" | "changes_requested"
+  ) => Promise<void>;
   onRenameFrame?: (versionId: string, frameId: string, title: string) => Promise<void>;
+  onReorderFrames?: (versionId: string, orderedFrameIds: string[]) => Promise<void>;
   topSlot?: React.ReactNode;
   initialFrameId?: string | null;
   initialPinId?: string | null;
@@ -101,6 +108,7 @@ export function ReviewWorkspace({
   onOpenShareModal,
   onSwitchVersionStatus,
   onRenameFrame,
+  onReorderFrames,
   topSlot,
   initialFrameId,
   initialPinId,
@@ -114,11 +122,8 @@ export function ReviewWorkspace({
   );
   const latestVersion = sortedVersions[sortedVersions.length - 1] ?? null;
 
-  const [activeVersionId, setActiveVersionId] = useState<string>(
-    latestVersion?.id ?? ""
-  );
-  const activeVersion =
-    sortedVersions.find((v) => v.id === activeVersionId) ?? latestVersion;
+  const [activeVersionId, setActiveVersionId] = useState<string>(latestVersion?.id ?? "");
+  const activeVersion = sortedVersions.find((v) => v.id === activeVersionId) ?? latestVersion;
 
   const versionFrames = useMemo(
     () =>
@@ -131,8 +136,7 @@ export function ReviewWorkspace({
   const [activeFrameId, setActiveFrameId] = useState<string>(
     initialFrameId || versionFrames[0]?.id || ""
   );
-  const activeFrame =
-    versionFrames.find((f) => f.id === activeFrameId) ?? versionFrames[0] ?? null;
+  const activeFrame = versionFrames.find((f) => f.id === activeFrameId) ?? versionFrames[0] ?? null;
 
   const [selectedPinId, setSelectedPinId] = useState<string | null>(initialPinId ?? null);
   const [focusTrigger, setFocusTrigger] = useState(0);
@@ -149,16 +153,18 @@ export function ReviewWorkspace({
   const [deletePinConfirmId, setDeletePinConfirmId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [renamingFrameId, setRenamingFrameId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
 
   // Previous version matching frame for "Intip Pin v1"
   const previousVersion = activeVersion
-    ? sortedVersions.find((v) => v.version_number === activeVersion.version_number - 1) ?? null
+    ? (sortedVersions.find((v) => v.version_number === activeVersion.version_number - 1) ?? null)
     : null;
   const previousMatchingFrame =
     previousVersion && activeFrame
-      ? bundle.frames.find(
+      ? (bundle.frames.find(
           (f) => f.version_id === previousVersion.id && f.title === activeFrame.title
-        ) ?? null
+        ) ?? null)
       : null;
   const ghostPins = previousMatchingFrame
     ? bundle.pins.filter((p) => p.frame_id === previousMatchingFrame.id && p.submitted_at !== null)
@@ -169,10 +175,7 @@ export function ReviewWorkspace({
     [bundle.pins, activeFrame?.id]
   );
 
-  const versionFrameIds = useMemo(
-    () => new Set(versionFrames.map((f) => f.id)),
-    [versionFrames]
-  );
+  const versionFrameIds = useMemo(() => new Set(versionFrames.map((f) => f.id)), [versionFrames]);
   const versionPins = useMemo(
     () => bundle.pins.filter((p) => versionFrameIds.has(p.frame_id)),
     [bundle.pins, versionFrameIds]
@@ -183,8 +186,7 @@ export function ReviewWorkspace({
   const isOlderVersion = Boolean(
     activeVersion && latestVersion && activeVersion.id !== latestVersion.id
   );
-  const locked =
-    isArchived || isOlderVersion || activeVersion?.status === "approved";
+  const locked = isArchived || isOlderVersion || activeVersion?.status === "approved";
 
   // Keep selected frame valid when switching versions
   useEffect(() => {
@@ -207,8 +209,14 @@ export function ReviewWorkspace({
   // Desktop keyboard shortcuts (P, B, N, Shift+N, R, ?)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      const tag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable)
+        return;
+      // Browser shortcuts (Ctrl/Cmd+R reload, Ctrl+P print, Ctrl+N new window) must not
+      // resolve a pin or switch tools, and an open dialog owns the keyboard.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === "?") {
         setShowShortcuts(true);
       } else if (e.key.toLowerCase() === "p" && !locked) {
@@ -218,7 +226,9 @@ export function ReviewWorkspace({
       } else if (e.key.toLowerCase() === "n" && framePins.length > 0) {
         const idx = framePins.findIndex((p) => p.id === selectedPinId);
         const nextIdx = e.shiftKey
-          ? (idx <= 0 ? framePins.length - 1 : idx - 1)
+          ? idx <= 0
+            ? framePins.length - 1
+            : idx - 1
           : (idx + 1) % framePins.length;
         setSelectedPinId(framePins[nextIdx].id);
         setFocusTrigger((n) => n + 1);
@@ -245,14 +255,44 @@ export function ReviewWorkspace({
     onClick: () => void;
   }[] = [
     ...(sortedVersions.length >= 2
-      ? [{ key: "compare", label: "Bandingkan", icon: <Columns2 className="h-3.5 w-3.5" />, onClick: () => setShowCompare(true) }]
+      ? [
+          {
+            key: "compare",
+            label: "Bandingkan",
+            icon: <Columns2 className="h-3.5 w-3.5" />,
+            onClick: () => setShowCompare(true),
+          },
+        ]
       : []),
-    { key: "wa", label: "Copy WA", icon: <MessageSquare className="h-3.5 w-3.5" />, onClick: () => setShowWaModal(true) },
+    {
+      key: "wa",
+      label: "Copy WA",
+      icon: <MessageSquare className="h-3.5 w-3.5" />,
+      onClick: () => setShowWaModal(true),
+    },
     ...(isOwner && onOpenShareModal
-      ? [{ key: "share", label: "Bagikan", icon: <Share2 className="h-3.5 w-3.5" />, onClick: onOpenShareModal }]
+      ? [
+          {
+            key: "share",
+            label: "Bagikan",
+            icon: <Share2 className="h-3.5 w-3.5" />,
+            onClick: onOpenShareModal,
+          },
+        ]
       : []),
-    ...(isOwner && !isOlderVersion && !isArchived && activeVersion?.status === "in_review" && onRecordApproval
-      ? [{ key: "record", label: "Catat ACC", icon: <CheckCircle2 className="h-3.5 w-3.5" />, onClick: () => setShowRecordAccModal(true) }]
+    ...(isOwner &&
+    !isOlderVersion &&
+    !isArchived &&
+    activeVersion?.status === "in_review" &&
+    onRecordApproval
+      ? [
+          {
+            key: "record",
+            label: "Catat ACC",
+            icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+            onClick: () => setShowRecordAccModal(true),
+          },
+        ]
       : []),
   ];
 
@@ -292,6 +332,8 @@ export function ReviewWorkspace({
       } else {
         showToast({ message: `${count} feedback berhasil dikirim.`, tone: "success" });
       }
+    } catch {
+      // The page already told the user why sending failed; the drafts stay as they are.
     } finally {
       setBusyAction(false);
     }
@@ -372,7 +414,7 @@ export function ReviewWorkspace({
               {moreActionsOpen && (
                 <div
                   role="menu"
-                  className="absolute left-0 top-12 z-50 w-56 overflow-hidden rounded-lg border border-slate-700 bg-[#1E293B] py-1 shadow-2xl"
+                  className="absolute top-12 left-0 z-50 w-56 overflow-hidden rounded-lg border border-slate-700 bg-[#1E293B] py-1 shadow-2xl"
                 >
                   {secondaryActions.map((a) => (
                     <button
@@ -437,7 +479,8 @@ export function ReviewWorkspace({
       {latestBroadcastVersionLabel && (
         <div className="flex items-center justify-between bg-slate-800 px-4 py-2 text-xs text-slate-100">
           <span>
-            Versi baru <strong className="font-mono-data">{latestBroadcastVersionLabel}</strong> sudah tersedia.
+            Versi baru <strong className="font-mono-data">{latestBroadcastVersionLabel}</strong>{" "}
+            sudah tersedia.
           </span>
           <div className="flex gap-2">
             {latestVersion && (
@@ -463,22 +506,24 @@ export function ReviewWorkspace({
         </div>
       )}
 
-      {deadlineState !== "none" && activeVersion?.status !== "approved" && bundle.project.review_due_at && (
-        <div
-          className={`flex items-center justify-between px-4 py-1.5 text-xs ${
-            deadlineState === "soon" || deadlineState === "past"
-              ? "bg-amber-100 text-amber-900"
-              : "bg-slate-900 text-slate-300 border-b border-slate-800"
-          }`}
-        >
-          <span>
-            {deadlineState === "past"
-              ? "Tenggat review sudah lewat"
-              : `Mohon review sebelum ${formatDeadlineDate(bundle.project.review_due_at)}`}
-          </span>
-          <span className="font-mono-data">{activeVersion?.label}</span>
-        </div>
-      )}
+      {deadlineState !== "none" &&
+        activeVersion?.status !== "approved" &&
+        bundle.project.review_due_at && (
+          <div
+            className={`flex items-center justify-between px-4 py-1.5 text-xs ${
+              deadlineState === "soon" || deadlineState === "past"
+                ? "bg-amber-100 text-amber-900"
+                : "border-b border-slate-800 bg-slate-900 text-slate-300"
+            }`}
+          >
+            <span>
+              {deadlineState === "past"
+                ? "Tenggat review sudah lewat"
+                : `Mohon review sebelum ${formatDeadlineDate(bundle.project.review_due_at)}`}
+            </span>
+            <span className="font-mono-data">{activeVersion?.label}</span>
+          </div>
+        )}
 
       {isArchived && (
         <div className="bg-slate-800 px-4 py-2 text-xs text-slate-200">
@@ -496,7 +541,9 @@ export function ReviewWorkspace({
               ? "Ada perubahan lanjutan? Upload versi baru."
               : `Ada perubahan lanjutan? Hubungi desainer untuk v${(latestVersion?.version_number ?? 1) + 1}.`
           }
-          onCopied={() => showToast({ message: "Bukti ACC disalin. Tempel di WhatsApp.", tone: "success" })}
+          onCopied={() =>
+            showToast({ message: "Bukti ACC disalin. Tempel di WhatsApp.", tone: "success" })
+          }
           onCopyFailed={() => showToast({ message: "Gagal menyalin. Coba lagi.", tone: "error" })}
         />
       )}
@@ -504,7 +551,8 @@ export function ReviewWorkspace({
       {isOlderVersion && activeVersion?.status !== "approved" && latestVersion && (
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs text-slate-300">
           <span>
-            Kamu sedang melihat versi lama (<span className="font-mono-data">{activeVersion?.label}</span>, read-only).
+            Kamu sedang melihat versi lama (
+            <span className="font-mono-data">{activeVersion?.label}</span>, read-only).
           </span>
           <button
             type="button"
@@ -519,107 +567,219 @@ export function ReviewWorkspace({
       {/* Main Split Area */}
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
-        {/* Frame Rail: top horizontal strip on mobile/tablet, left column on desktop (lg+) */}
-        {versionFrames.length > 0 && (
-          <aside
-            aria-label="Daftar frame"
-            className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-800 bg-[#131C2E] p-2 sm:p-2.5 lg:w-44 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
-          >
-            <div className="hidden items-center justify-between px-1 text-[11px] font-semibold text-slate-400 lg:flex">
-              <span>FRAMES ({activeVersion?.label})</span>
-              {isOwner && activeVersion && activeVersion.status !== "approved" && onSwitchVersionStatus && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSwitchVersionStatus(
-                      activeVersion.id,
-                      activeVersion.status === "changes_requested"
-                        ? "in_review"
-                        : "changes_requested"
-                    )
-                  }
-                  className="text-[10px] underline"
-                >
-                  {activeVersion.status === "changes_requested" ? "Set Review" : "Set Revisi"}
-                </button>
-              )}
-            </div>
-            {versionFrames.map((fr) => {
-              const openCount = bundle.pins.filter(
-                (p) => p.frame_id === fr.id && p.submitted_at !== null && p.status === "open"
-              ).length;
-              return (
-                <button
-                  key={fr.id}
-                  type="button"
-                  onClick={() => setActiveFrameId(fr.id)}
-                  onDoubleClick={() => {
-                    if (!isOwner || !onRenameFrame || !activeVersion) return;
-                    const nextTitle = window.prompt("Ubah nama frame:", fr.title);
-                    if (nextTitle && nextTitle.trim()) {
-                      void onRenameFrame(activeVersion.id, fr.id, nextTitle.trim());
-                    }
-                  }}
-                  className={`w-28 shrink-0 rounded border p-1.5 text-left transition sm:w-32 lg:w-full ${
-                    fr.id === activeFrame?.id
-                      ? "border-[#F3F3EF] bg-[#1E293B]"
-                      : "border-slate-800 bg-slate-900 hover:border-slate-600"
-                  }`}
-                >
-                  <img
-                    src={fr.signed_url || fr.image_path}
-                    alt={fr.title}
-                    className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
-                  />
-                  <p className="truncate text-[11px] font-semibold text-slate-100">{fr.title}</p>
-                  <p className="font-mono-data text-[10px] text-slate-400">{openCount} open</p>
-                </button>
-              );
-            })}
-          </aside>
-        )}
-
-        {/* Canvas */}
-        {versionFrames.length === 0 && isOwner && onOpenUploadModal ? (
-          <div className="canvas-grid-bg flex flex-1 flex-col items-center justify-center p-8 text-center">
-            <h2 className="text-lg font-bold text-white">Belum ada desain diunggah</h2>
-            <p className="mt-1 max-w-sm text-sm text-slate-300">
-              Unggah screenshot atau mockup PNG/JPG/WebP (bisa drag-drop atau Ctrl+V) untuk mulai menerima feedback.
-            </p>
-            <button
-              type="button"
-              onClick={onOpenUploadModal}
-              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414]"
+          {/* Frame Rail: top horizontal strip on mobile/tablet, left column on desktop (lg+) */}
+          {versionFrames.length > 0 && (
+            <aside
+              aria-label="Daftar frame"
+              className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-800 bg-[#131C2E] p-2 sm:p-2.5 lg:w-44 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0"
             >
-              <Upload className="h-4 w-4" /> Upload versi pertama (v1)
-            </button>
-          </div>
-        ) : (
-          <DesignCanvas
-            frame={activeFrame}
-            pins={framePins}
-            ghostPins={ghostPins}
-            selectedPinId={selectedPinId}
-            locked={locked}
-            lockedReason={isOwner ? "Langsung tayang" : "Disimpan ke Draft"}
-            tool={tool}
-            onToolChange={setTool}
-            hideResolved={hideResolved}
-            onToggleHideResolved={() => setHideResolved((v) => !v)}
-            peekPreviousPins={peekPrevious}
-            canPeekPrevious={Boolean(previousMatchingFrame)}
-            onTogglePeekPrevious={() => setPeekPrevious((v) => !v)}
-            onSelectPin={handleSelectPin}
-            onCreatePin={async (input) => {
-              if (!activeFrame) return;
-              const created = await onCreatePin(activeFrame.id, input);
-              if (created) {
-                setSelectedPinId(created.id);
-              }
-            }}
-            focusTrigger={focusTrigger}
-          />
-        )}
+              <div className="hidden items-center justify-between px-1 text-[11px] font-semibold text-slate-400 lg:flex">
+                <span>FRAMES ({activeVersion?.label})</span>
+                {isOwner &&
+                  activeVersion &&
+                  activeVersion.status !== "approved" &&
+                  onSwitchVersionStatus && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSwitchVersionStatus(
+                          activeVersion.id,
+                          activeVersion.status === "changes_requested"
+                            ? "in_review"
+                            : "changes_requested"
+                        )
+                      }
+                      className="min-h-[28px] rounded border border-slate-600 px-2 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
+                    >
+                      {activeVersion.status === "changes_requested"
+                        ? "Kembali ke review"
+                        : "Minta revisi"}
+                    </button>
+                  )}
+              </div>
+              {versionFrames.map((fr, idx) => {
+                const openCount = bundle.pins.filter(
+                  (p) => p.frame_id === fr.id && p.submitted_at !== null && p.status === "open"
+                ).length;
+                const isActive = fr.id === activeFrame?.id;
+                const canManage = isOwner && Boolean(activeVersion) && isActive;
+                const move = (delta: number) => {
+                  if (!activeVersion || !onReorderFrames) return;
+                  const ids = versionFrames.map((f) => f.id);
+                  const target = idx + delta;
+                  if (target < 0 || target >= ids.length) return;
+                  [ids[idx], ids[target]] = [ids[target], ids[idx]];
+                  void onReorderFrames(activeVersion.id, ids);
+                };
+                return (
+                  <div
+                    key={fr.id}
+                    className={`w-32 shrink-0 rounded border p-1.5 transition sm:w-36 lg:w-full ${
+                      isActive
+                        ? "border-[#F3F3EF] bg-[#1E293B]"
+                        : "border-slate-800 bg-slate-900 hover:border-slate-600"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-current={isActive ? "true" : undefined}
+                      onClick={() => setActiveFrameId(fr.id)}
+                      className="block w-full text-left"
+                    >
+                      <img
+                        // Small preview when available: a phone on mobile data should not download
+                        // every full-size frame (up to 10 MB each) just to show the rail.
+                        src={fr.thumb_url || fr.signed_url || fr.image_path}
+                        loading="lazy"
+                        decoding="async"
+                        alt=""
+                        className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
+                      />
+                      {renamingFrameId !== fr.id && (
+                        <>
+                          <span className="block truncate text-[11px] font-semibold text-slate-100">
+                            {fr.title}
+                          </span>
+                          <span className="font-mono-data block text-[11px] text-slate-400">
+                            {openCount} open
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    {renamingFrameId === fr.id && activeVersion && onRenameFrame && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const next = renameDraft.trim();
+                          if (next && next !== fr.title) {
+                            await onRenameFrame(activeVersion.id, fr.id, next.slice(0, 120));
+                          }
+                          setRenamingFrameId(null);
+                        }}
+                        className="mt-1 flex flex-col gap-1"
+                      >
+                        <input
+                          autoFocus
+                          aria-label="Nama frame"
+                          value={renameDraft}
+                          maxLength={120}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setRenamingFrameId(null);
+                          }}
+                          className="w-full rounded border border-slate-500 bg-slate-950 px-1.5 py-1 text-[11px] text-white focus:border-white focus:outline-none"
+                        />
+                        <div className="flex gap-1">
+                          <button
+                            type="submit"
+                            className="min-h-[28px] flex-1 rounded bg-[#F3F3EF] text-[11px] font-semibold text-[#141414]"
+                          >
+                            Simpan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingFrameId(null)}
+                            className="min-h-[28px] flex-1 rounded border border-slate-600 text-[11px] font-semibold text-slate-200"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {canManage && renamingFrameId !== fr.id && (
+                      <div className="mt-1 flex items-center gap-1">
+                        {onRenameFrame && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenameDraft(fr.title);
+                              setRenamingFrameId(fr.id);
+                            }}
+                            className="min-h-[28px] flex-1 rounded border border-slate-600 px-1 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
+                          >
+                            Ubah nama
+                          </button>
+                        )}
+                        {onReorderFrames && versionFrames.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Pindahkan ${fr.title} lebih awal`}
+                              disabled={idx === 0}
+                              onClick={() => move(-1)}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
+                            >
+                              <ChevronLeft
+                                className="h-3.5 w-3.5 lg:rotate-90"
+                                aria-hidden="true"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Pindahkan ${fr.title} lebih akhir`}
+                              disabled={idx === versionFrames.length - 1}
+                              onClick={() => move(1)}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
+                            >
+                              <ChevronRight
+                                className="h-3.5 w-3.5 lg:rotate-90"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </aside>
+          )}
+
+          {/* Canvas */}
+          {versionFrames.length === 0 && isOwner && onOpenUploadModal ? (
+            <div className="canvas-grid-bg flex flex-1 flex-col items-center justify-center p-8 text-center">
+              <h2 className="text-lg font-bold text-white">Belum ada desain diunggah</h2>
+              <p className="mt-1 max-w-sm text-sm text-slate-300">
+                Unggah screenshot atau mockup PNG/JPG/WebP (bisa drag-drop atau Ctrl+V) untuk mulai
+                menerima feedback.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenUploadModal}
+                className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414]"
+              >
+                <Upload className="h-4 w-4" /> Upload versi pertama (v1)
+              </button>
+            </div>
+          ) : (
+            <DesignCanvas
+              frame={activeFrame}
+              pins={framePins}
+              ghostPins={ghostPins}
+              selectedPinId={selectedPinId}
+              locked={locked}
+              lockedReason={isOwner ? "Langsung tayang" : "Disimpan ke Draft"}
+              tool={tool}
+              onToolChange={setTool}
+              hideResolved={hideResolved}
+              onToggleHideResolved={() => setHideResolved((v) => !v)}
+              peekPreviousPins={peekPrevious}
+              canPeekPrevious={Boolean(previousMatchingFrame)}
+              onTogglePeekPrevious={() => setPeekPrevious((v) => !v)}
+              onSelectPin={handleSelectPin}
+              onCreatePin={async (input) => {
+                if (!activeFrame) return;
+                const created = await onCreatePin(activeFrame.id, input);
+                if (created) {
+                  setSelectedPinId(created.id);
+                }
+              }}
+              focusTrigger={focusTrigger}
+            />
+          )}
         </div>
 
         {/* Thread Sidebar & Mobile Bottom Sheet */}
@@ -638,7 +798,8 @@ export function ReviewWorkspace({
           onDeletePin={(pinId) => {
             const target = framePins.find((p) => p.id === pinId);
             if (target && target.submitted_at === null) {
-              return onDeletePin(pinId);
+              // Drafts go without confirmation; a failure was already shown by the page.
+              return onDeletePin(pinId).catch(() => undefined);
             }
             setDeletePinConfirmId(pinId);
           }}
@@ -685,10 +846,13 @@ export function ReviewWorkspace({
           open={showWaModal}
           projectTitle={bundle.project.title}
           versionLabel={activeVersion?.label ?? "v1"}
+          reviewUrl={reviewUrlFor(bundle.project.share_token)}
           pins={versionPins}
           frames={versionFrames}
           onClose={() => setShowWaModal(false)}
-          onCopied={() => showToast({ message: "Ringkasan disalin ke clipboard.", tone: "success" })}
+          onCopied={() =>
+            showToast({ message: "Ringkasan disalin ke clipboard.", tone: "success" })
+          }
         />
       )}
 
@@ -717,6 +881,8 @@ export function ReviewWorkspace({
               await onApproveVersion(activeVersion.id, confirmName);
               setShowApproveModal(false);
               showToast({ message: `${activeVersion.label} resmi di-ACC!`, tone: "success" });
+            } catch {
+              // Error toast comes from the page; keep the dialog open so the client can retry.
             } finally {
               setBusyAction(false);
             }
@@ -736,6 +902,8 @@ export function ReviewWorkspace({
               await onRecordApproval(activeVersion.id, data);
               setShowRecordAccModal(false);
               showToast({ message: "Catatan ACC klien disimpan.", tone: "success" });
+            } catch {
+              // Error toast comes from the page; keep the dialog open to retry.
             } finally {
               setBusyAction(false);
             }
@@ -759,6 +927,8 @@ export function ReviewWorkspace({
               await onDeletePin(deletePinConfirmId);
               setDeletePinConfirmId(null);
               showToast({ message: "Pin dihapus.", tone: "info" });
+            } catch {
+              // Error toast comes from the page.
             } finally {
               setBusyAction(false);
             }
@@ -776,5 +946,3 @@ export function ReviewWorkspace({
     </div>
   );
 }
-
-export { buildAutoReleaseNotes };

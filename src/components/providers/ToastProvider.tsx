@@ -44,7 +44,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-32 left-4 right-4 z-50 flex flex-col items-end gap-2 md:bottom-5 md:left-auto md:right-5"
+        className="pointer-events-none fixed right-4 bottom-32 left-4 z-50 flex flex-col items-end gap-2 md:right-5 md:bottom-5 md:left-auto"
       >
         {toasts.map((t) => (
           <div
@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   t.onAction?.();
                   dismiss(t.id);
                 }}
-                className="underline underline-offset-2 text-xs font-semibold text-[#F3F3EF]"
+                className="text-xs font-semibold text-[#F3F3EF] underline underline-offset-2"
               >
                 {t.actionLabel}
               </button>

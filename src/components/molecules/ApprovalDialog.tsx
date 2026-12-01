@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { confirmNameMatches } from "@/lib/utils/names";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface ApprovalDialogProps {
   open: boolean;
@@ -43,6 +44,7 @@ export function ApprovalDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
 
+  const trapRef = useFocusTrap<HTMLDivElement>(open);
   if (!open) return null;
 
   const nameMatches = confirmNameMatches(confirmName, actorName);
@@ -52,6 +54,8 @@ export function ApprovalDialog({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 sm:items-center sm:p-4">
       <div
         role="dialog"
+        ref={trapRef}
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="approval-dialog-title"
         className="max-h-[92dvh] w-full overflow-y-auto rounded-t-xl border border-[#C9C9C0] bg-white p-5 pb-[max(20px,env(safe-area-inset-bottom))] text-[#141414] shadow-xl sm:max-w-md sm:rounded-lg sm:pb-5"
@@ -76,9 +80,9 @@ export function ApprovalDialog({
         </dl>
 
         <p className="mt-3 text-sm text-[#52524E]">
-          Setelah disetujui, <strong className="text-[#141414]">{versionLabel} dikunci</strong>: tidak bisa
-          ditambah pin atau diubah lagi. Nama dan waktu persetujuan kamu dicatat sebagai bukti ACC.
-          Perubahan berikutnya dikerjakan di versi baru.
+          Setelah disetujui, <strong className="text-[#141414]">{versionLabel} dikunci</strong>:
+          tidak bisa ditambah pin atau diubah lagi. Nama dan waktu persetujuan kamu dicatat sebagai
+          bukti ACC. Perubahan berikutnya dikerjakan di versi baru.
         </p>
 
         {openPinCount > 0 && (

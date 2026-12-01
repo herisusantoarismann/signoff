@@ -4,8 +4,11 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { OwnerHeader } from "@/components/organisms/OwnerHeader";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import { useToast } from "@/components/providers/ToastProvider";
+import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
+
+const NETWORK_ERROR = "Koneksi gagal. Coba lagi.";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -18,20 +21,25 @@ export default function SettingsPage() {
   const [confirmDeleteEmail, setConfirmDeleteEmail] = useState("");
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [busy, setBusy] = useState(false);
+  const deleteTrapRef = useFocusTrap<HTMLDivElement>(showDeleteModal, () =>
+    setShowDeleteModal(false)
+  );
 
   useEffect(() => {
-    fetch("/api/account").then(async (res) => {
-      if (res.status === 401) {
-        router.replace("/login?next=/settings");
-        return;
-      }
-      if (res.ok) {
-        const d = await res.json();
-        setEmail(d.email ?? "");
-        setStudioName(d.studio_name ?? "");
-      }
-    });
-  }, [router]);
+    fetch("/api/account")
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.replace("/login?next=/settings");
+          return;
+        }
+        if (res.ok) {
+          const d = await res.json();
+          setEmail(d.email ?? "");
+          setStudioName(d.studio_name ?? "");
+        }
+      })
+      .catch(() => showToast({ message: NETWORK_ERROR, tone: "error" }));
+  }, [router, showToast]);
 
   async function saveStudio(e: React.FormEvent) {
     e.preventDefault();
@@ -42,12 +50,14 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studio_name: studioName.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast({ message: data.error || "Gagal menyimpan profil.", tone: "error" });
         return;
       }
       showToast({ message: "Nama studio diperbarui.", tone: "success" });
+    } catch {
+      showToast({ message: NETWORK_ERROR, tone: "error" });
     } finally {
       setBusy(false);
     }
@@ -55,7 +65,7 @@ export default function SettingsPage() {
 
   async function changeEmail(e: React.FormEvent) {
     e.preventDefault();
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase || !newEmail.trim()) return;
     setBusy(true);
     try {
@@ -79,7 +89,7 @@ export default function SettingsPage() {
       showToast({ message: "Password baru minimal 6 karakter.", tone: "error" });
       return;
     }
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) return;
     setBusy(true);
     try {
@@ -96,7 +106,7 @@ export default function SettingsPage() {
   }
 
   async function signOutEverywhere() {
-    const supabase = createBrowserSupabaseClient();
+    const supabase = await loadBrowserSupabaseClient();
     if (!supabase) return;
     await supabase.auth.signOut({ scope: "global" });
     router.push("/login");
@@ -111,15 +121,17 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirmEmail: confirmDeleteEmail.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast({ message: data.error || "Gagal menghapus akun.", tone: "error" });
         return;
       }
-      const supabase = createBrowserSupabaseClient();
+      const supabase = await loadBrowserSupabaseClient();
       if (supabase) await supabase.auth.signOut({ scope: "local" });
       router.push("/");
       router.refresh();
+    } catch {
+      showToast({ message: NETWORK_ERROR, tone: "error" });
     } finally {
       setBusy(false);
     }
@@ -237,15 +249,21 @@ export default function SettingsPage() {
           onClick={() => setShowDeleteModal(false)}
         >
           <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-title"
+            ref={deleteTrapRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 shadow-xl"
           >
-            <h2 className="flex items-center gap-2 text-base font-bold">
+            <h2 id="delete-account-title" className="flex items-center gap-2 text-base font-bold">
               <Trash2 className="h-4 w-4" aria-hidden="true" />
               Konfirmasi hapus akun
             </h2>
             <p className="mt-2 text-xs text-[#52524E]">
-              Ketik email akun kamu (<span className="font-mono-data">{email}</span>) untuk menghapus akun dan semua proyek secara permanen.
+              Ketik email akun kamu (<span className="font-mono-data">{email}</span>) untuk
+              menghapus akun dan semua proyek secara permanen.
             </p>
             <input
               value={confirmDeleteEmail}
@@ -263,7 +281,9 @@ export default function SettingsPage() {
               </button>
               <button
                 type="button"
-                disabled={busy || confirmDeleteEmail.trim().toLowerCase() !== email.toLowerCase()}
+                disabled={
+                  busy || !email || confirmDeleteEmail.trim().toLowerCase() !== email.toLowerCase()
+                }
                 onClick={deleteAccount}
                 className="min-h-[38px] rounded bg-[#141414] px-4 text-xs font-semibold text-[#F3F3EF] hover:bg-neutral-800 disabled:opacity-40"
               >
