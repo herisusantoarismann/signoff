@@ -12,15 +12,15 @@ Features, rules and API behaviour come from `PRD.md`, `ARCHITECTURE.md`, `SECURI
 
 Unless a screen says otherwise, each one needs a design for:
 
-| State | What it means |
-|---|---|
-| **Loading** | First load. Use a skeleton shaped like the real layout, never a centred spinner on a blank page. |
-| **Empty** | No data yet, with one clear next action. |
-| **Populated** | Normal content. |
-| **Extreme content** | Very long names and titles, 100+ items, emoji, a single item. |
-| **Error** | The request failed: what happened, and a retry. |
-| **Offline / reconnecting** | Network lost or Realtime disconnected (see `G04`). |
-| **No permission** | Wrong account, or a link that no longer grants access. |
+| State                      | What it means                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Loading**                | First load. Use a skeleton shaped like the real layout, never a centred spinner on a blank page. |
+| **Empty**                  | No data yet, with one clear next action.                                                         |
+| **Populated**              | Normal content.                                                                                  |
+| **Extreme content**        | Very long names and titles, 100+ items, emoji, a single item.                                    |
+| **Error**                  | The request failed: what happened, and a retry.                                                  |
+| **Offline / reconnecting** | Network lost or Realtime disconnected (see `G04`).                                               |
+| **No permission**          | Wrong account, or a link that no longer grants access.                                           |
 
 ---
 
@@ -45,23 +45,24 @@ flowchart LR
 
 ## 2. Global elements (G)
 
-| ID | Element | Notes and edge cases |
-|---|---|---|
-| `G01` | **Owner app header** | Lockup (left), project name/breadcrumb, account menu (studio name or email, Pengaturan, Keluar). Mobile: mark only + menu. A very long email truncates in the middle (`budi…@gmail.com`). |
-| `G02` | **Toasts** | Success (link copied, summary copied, feedback sent), error (with retry), info. At most one at a time; stack at most 2. On mobile, sits above the bottom bar, never covering the Approve button. |
-| `G03` | **Confirm dialog** | Only for destructive or irreversible actions: rotate token, approve, delete draft pin. Never for ordinary saves. |
-| `G04` | **Connection banner** | Three states: "Menyambung ulang…" (Realtime lost, retrying), "Kamu sedang offline, perubahan belum terkirim" (no network), "Tersambung lagi" (auto-hides after 3 s). Unsent actions are kept and retried; designs must show which pin or comment is still pending. |
-| `G05` | **404** | Page not found. Links to Beranda and, if signed in, Dashboard. |
-| `G06` | **500 / unexpected error** | Calm wording, a retry button, and a short error reference code the user can send to support. |
-| `G07` | **Session expired (owner)** | The owner's Supabase session ended mid-work. Show a modal with "Masuk lagi" that returns to the same page; unsent text stays in place. |
-| `G08` | **Unsupported browser** | Very old browsers (no `BroadcastChannel`, no `fetch`). Show a one-line notice, and keep reading pins possible where it can. |
-| `G09` | **Keyboard shortcut sheet** (`?`) | Desktop only. Lists `P`, `B`, `Space`, `N` / `Shift+N`, `R` (owner), `Esc`, `?`. |
+| ID    | Element                           | Notes and edge cases                                                                                                                                                                                                                                               |
+| ----- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `G01` | **Owner app header**              | Lockup (left), project name/breadcrumb, account menu (studio name or email, Pengaturan, Keluar). Mobile: mark only + menu. A very long email truncates in the middle (`budi…@gmail.com`).                                                                          |
+| `G02` | **Toasts**                        | Success (link copied, summary copied, feedback sent), error (with retry), info. At most one at a time; stack at most 2. On mobile, sits above the bottom bar, never covering the Approve button.                                                                   |
+| `G03` | **Confirm dialog**                | Only for destructive or irreversible actions: rotate token, approve, delete draft pin. Never for ordinary saves.                                                                                                                                                   |
+| `G04` | **Connection banner**             | Three states: "Menyambung ulang…" (Realtime lost, retrying), "Kamu sedang offline, perubahan belum terkirim" (no network), "Tersambung lagi" (auto-hides after 3 s). Unsent actions are kept and retried; designs must show which pin or comment is still pending. |
+| `G05` | **404**                           | Page not found. Links to Beranda and, if signed in, Dashboard.                                                                                                                                                                                                     |
+| `G06` | **500 / unexpected error**        | Calm wording, a retry button, and a short error reference code the user can send to support.                                                                                                                                                                       |
+| `G07` | **Session expired (owner)**       | The owner's Supabase session ended mid-work. Show a modal with "Masuk lagi" that returns to the same page; unsent text stays in place.                                                                                                                             |
+| `G08` | **Unsupported browser**           | Very old browsers (no `BroadcastChannel`, no `fetch`). Show a one-line notice, and keep reading pins possible where it can.                                                                                                                                        |
+| `G09` | **Keyboard shortcut sheet** (`?`) | Desktop only. Lists `P`, `B`, `Space`, `N` / `Shift+N`, `R` (owner), `Esc`, `?`.                                                                                                                                                                                   |
 
 ---
 
 ## 3. Public pages
 
 ### `S01` Landing page — `/`
+
 **Who:** Visitor. **Goal:** understand SignOff in seconds, then try `/demo` or sign up.
 
 - **Sections:**
@@ -77,6 +78,7 @@ flowchart LR
   - At `320`, the hero text and the button must fit without sideways scrolling.
 
 ### `S02` Login / Sign up — `/login`
+
 **Who:** Visitor.
 
 - **Tabs or toggle:** Masuk / Daftar. Methods: email + password, or "Kirim magic link".
@@ -96,12 +98,14 @@ flowchart LR
   - The password manager autofill layout must not break.
 
 ### `S03` Magic link sent
+
 - Shows the address used, a "Kirim ulang" button with a cooldown (e.g. 60 s), and a "Salah email?" link.
 - **Edge cases:**
   - The magic link is opened on a different device or browser: it signs in there, and the original tab keeps waiting. Show a note on this screen.
   - The link is expired or already used: dedicated error with "Kirim link baru".
 
 ### `S04` Forgot / reset password
+
 - Two steps:
   1. Enter email, then "Cek email kamu" (always the same message, whether or not the account exists).
   2. Set new password, from the email link.
@@ -115,6 +119,7 @@ flowchart LR
 ## 4. Owner pages
 
 ### `S05` Dashboard — `/dashboard`
+
 **Who:** Owner. **Goal:** see every project and where it stands; create a new one.
 
 - **Project row/card content:**
@@ -145,6 +150,7 @@ flowchart LR
   - Undo: archiving shows a toast with "Batalkan" for a few seconds.
 
 ### `S06` Project workspace — `/projects/[id]`
+
 **Who:** Owner. **Goal:** upload versions, read and resolve feedback, share the link, track status.
 Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 
@@ -180,6 +186,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - A very small frame (e.g. 200×200) needs a sensible default zoom.
 
 ### `O01` Create project (dialog)
+
 - **Fields:**
   - Title (required)
   - Client name (optional)
@@ -192,6 +199,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Submit failure keeps the entered values.
 
 ### `O02` Upload version (dialog)
+
 - **Contents:**
   - Drop zone: drag & drop, picker, `Ctrl+V`.
   - Frame list, each with a title field and drag to reorder.
@@ -210,6 +218,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Upload is allowed while the latest version is approved (that is how `v{n+1}` starts).
 
 ### `O03` Share panel (popover on desktop, sheet on mobile)
+
 - **Contents:**
   - The review link with "Copy link"
   - "Bagikan via WhatsApp", with a toggle to include the passcode
@@ -224,6 +233,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Turning off the passcode while clients are connected keeps them connected. Changing it also keeps existing sessions; only new joins need the new code.
 
 ### `O09` Delete project (dialog)
+
 - Explains what is lost: every version, frame, pin, comment, the review link, and all uploaded files. It cannot be undone, and suggests "Arsipkan" as the softer option.
 - The user types the project title to enable "Hapus permanen".
 - **Edge cases:**
@@ -233,6 +243,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Clients currently on the link see `S07b` on their next action.
 
 ### `O10` Record client approval (dialog, owner)
+
 - **Fields:**
   - Client name (pre-filled from the project's client name)
   - Source: WhatsApp / Email / Meeting / Lainnya
@@ -243,6 +254,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - The client has unsent drafts: the owner cannot see them, so nothing is shown. The client is told on their next visit that the version was approved.
 
 ### `O04` Version status control
+
 - Owner switches the latest version between `in_review` and `changes_requested`.
 - It is disabled once the version is `approved`, with an explanation.
 
@@ -251,6 +263,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 ## 5. Client review room — `/r/[token]`
 
 ### `S07a` Join gate
+
 **Who:** Client, usually on a phone, coming from WhatsApp.
 
 - **Contents:**
@@ -273,6 +286,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Opened inside WhatsApp's in-app browser: cookies, clipboard and the file picker may behave differently. Test this specifically.
 
 ### `S07b` Link invalid / rotated / project gone
+
 - One calm screen: "Link ini sudah tidak aktif. Minta link terbaru ke {studio name jika diketahui}." No information about the project is shown.
 - **Covers:**
   - Unknown token
@@ -281,6 +295,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - Guest cookie expired after 7 days: send back to `S07a`, not to this screen
 
 ### `S07` Review room (main)
+
 **Who:** Client (and the owner viewing the same link).
 
 - **Layout:**
@@ -320,6 +335,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
   - **Landscape phone:** the canvas fills the screen; the bottom sheet becomes a side panel.
 
 ### `S07c` Approved state (same route)
+
 - Banner: "Disetujui oleh Budi • 26 Nov 2026, 14.32" plus the approval statement.
 - Owner-recorded variant: "Dicatat oleh desainer: ACC dari Budi via WhatsApp". The client sees exactly what was recorded.
 - Pin tools hidden; threads read-only; summary copy still works.
@@ -329,28 +345,29 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 
 ## 6. Canvas & review components (C)
 
-| ID | Component | States and edge cases |
-|---|---|---|
-| `C01` | **Canvas** | Tools: Pin, Area Box, Pan. Zoom 50–300% with Fit.<br>• Pins drawn by status colour; drafts dashed; ghost v1 pins ("Intip Pin v1") translucent and not clickable for edits.<br>• **Edge cases:**<br>&nbsp;&nbsp;– A pin near the edge: its popover flips to stay on screen.<br>&nbsp;&nbsp;– Two pins at almost the same spot: they still need separate 44px tap areas (offset the hit area, or show a cluster that expands).<br>&nbsp;&nbsp;– An area box drawn right-to-left or bottom-to-top.<br>&nbsp;&nbsp;– A micro-drag under 1.5% becomes a point pin.<br>&nbsp;&nbsp;– Image still loading: pins wait for the image size before placement.<br>&nbsp;&nbsp;– Image failed to load: retry.<br>&nbsp;&nbsp;– Pinch-zoom on mobile versus page zoom.<br>&nbsp;&nbsp;– Hundreds of pins on one frame. |
-| `C02` | **Thread sidebar** | Pin cards (number, category, status, author, first line, reply count). Filters: status, category, "Sembunyikan Resolved".<br>• Clicking a card centres the pin.<br>• A thread opens with replies and a reply box.<br>• **Edge cases:**<br>&nbsp;&nbsp;– Every pin filtered out: say so, and offer to clear filters.<br>&nbsp;&nbsp;– A very long comment (2,000+ characters), pasted links, emoji, line breaks.<br>&nbsp;&nbsp;– A reply sending fails: keep the text with retry.<br>&nbsp;&nbsp;– Replying to a draft pin is not allowed (`409`); hide the reply box on drafts.<br>&nbsp;&nbsp;– A pin is resolved while a client is typing a reply: allow the reply, and show the new status.<br>• **Permissions shown in the UI** (matrix in `SECURITY_AND_AUTH.md`):<br>&nbsp;&nbsp;– Status control: owner only. The client gets "Buka lagi" on their own resolved/in-progress pins.<br>&nbsp;&nbsp;– Own comments: "Edit" (inline, then "diedit" tag) and "Hapus" (`G03` confirm, then "Komentar dihapus" in place).<br>&nbsp;&nbsp;– Owner: "Hapus pin" on any pin (`G03` confirm); the pin disappears live for everyone, and the timeline records it.<br>&nbsp;&nbsp;– All of these hide on approved versions and archived projects.<br>&nbsp;&nbsp;– Edit conflict: a comment deleted by its author while someone replies; the reply still posts under "Komentar dihapus". |
-| `C03` | **Mobile bottom sheet** | Heights: peek (handle + count), half (~50%), full.<br>• **Edge cases:** the on-screen keyboard opening while replying must not hide the input; the sheet never covers the pin it is talking about (scroll the canvas). |
-| `C04` | **Pin composer popover** | Text field, category pills (Typo/Teks, Layout, Warna/Visual, Bug, Umum), Simpan / Batal. The viewport snapshot is saved automatically and not shown.<br>• **Edge cases:** an empty comment is blocked; `Esc` or Batal removes the temporary pin; the network fails on save (keep the pin as pending with retry); placing a pin on an approved version is blocked with an explanation. |
-| `C05` | **Activity timeline** | Version uploaded, feedback submitted, status changes, comments, changes requested, approved, link rotated.<br>• **Edge cases:** a long history (paginate or "Muat lebih banyak"); timestamps in Indonesian format and the viewer's time zone. |
-| `C06` | **Presence avatars** | Up to 3 avatars plus `+N`. Owner and client roles look different.<br>• Someone leaves: fade out after a short grace period, so refreshes don't flicker. |
-| `C07` | **Draft bar** | "Kirim Semua Feedback (N)".<br>• States: idle, sending, partial failure (some pins failed: list them with retry), success. |
+| ID    | Component                | States and edge cases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `C01` | **Canvas**               | Tools: Pin, Area Box, Pan. Zoom 50–300% with Fit.<br>• Pins drawn by status colour; drafts dashed; ghost v1 pins ("Intip Pin v1") translucent and not clickable for edits.<br>• **Edge cases:**<br>&nbsp;&nbsp;– A pin near the edge: its popover flips to stay on screen.<br>&nbsp;&nbsp;– Two pins at almost the same spot: they still need separate 44px tap areas (offset the hit area, or show a cluster that expands).<br>&nbsp;&nbsp;– An area box drawn right-to-left or bottom-to-top.<br>&nbsp;&nbsp;– A micro-drag under 1.5% becomes a point pin.<br>&nbsp;&nbsp;– Image still loading: pins wait for the image size before placement.<br>&nbsp;&nbsp;– Image failed to load: retry.<br>&nbsp;&nbsp;– Pinch-zoom on mobile versus page zoom.<br>&nbsp;&nbsp;– Hundreds of pins on one frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `C02` | **Thread sidebar**       | Pin cards (number, category, status, author, first line, reply count). Filters: status, category, "Sembunyikan Resolved".<br>• Clicking a card centres the pin.<br>• A thread opens with replies and a reply box.<br>• **Edge cases:**<br>&nbsp;&nbsp;– Every pin filtered out: say so, and offer to clear filters.<br>&nbsp;&nbsp;– A very long comment (2,000+ characters), pasted links, emoji, line breaks.<br>&nbsp;&nbsp;– A reply sending fails: keep the text with retry.<br>&nbsp;&nbsp;– Replying to a draft pin is not allowed (`409`); hide the reply box on drafts.<br>&nbsp;&nbsp;– A pin is resolved while a client is typing a reply: allow the reply, and show the new status.<br>• **Permissions shown in the UI** (matrix in `SECURITY_AND_AUTH.md`):<br>&nbsp;&nbsp;– Status control: owner only. The client gets "Buka lagi" on their own resolved/in-progress pins.<br>&nbsp;&nbsp;– Own comments: "Edit" (inline, then "diedit" tag) and "Hapus" (`G03` confirm, then "Komentar dihapus" in place).<br>&nbsp;&nbsp;– Owner: "Hapus pin" on any pin (`G03` confirm); the pin disappears live for everyone, and the timeline records it.<br>&nbsp;&nbsp;– All of these hide on approved versions and archived projects.<br>&nbsp;&nbsp;– Edit conflict: a comment deleted by its author while someone replies; the reply still posts under "Komentar dihapus". |
+| `C03` | **Mobile bottom sheet**  | Heights: peek (handle + count), half (~50%), full.<br>• **Edge cases:** the on-screen keyboard opening while replying must not hide the input; the sheet never covers the pin it is talking about (scroll the canvas).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `C04` | **Pin composer popover** | Text field, category pills (Typo/Teks, Layout, Warna/Visual, Bug, Umum), Simpan / Batal. The viewport snapshot is saved automatically and not shown.<br>• **Edge cases:** an empty comment is blocked; `Esc` or Batal removes the temporary pin; the network fails on save (keep the pin as pending with retry); placing a pin on an approved version is blocked with an explanation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `C05` | **Activity timeline**    | Version uploaded, feedback submitted, status changes, comments, changes requested, approved, link rotated.<br>• **Edge cases:** a long history (paginate or "Muat lebih banyak"); timestamps in Indonesian format and the viewer's time zone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `C06` | **Presence avatars**     | Up to 3 avatars plus `+N`. Owner and client roles look different.<br>• Someone leaves: fade out after a short grace period, so refreshes don't flicker.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `C07` | **Draft bar**            | "Kirim Semua Feedback (N)".<br>• States: idle, sending, partial failure (some pins failed: list them with retry), success.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ---
 
 ## 7. Overlays
 
-| ID | Overlay | States and edge cases |
-|---|---|---|
-| `O05` | **Approval dialog** | Version label, name field, checkbox with "Saya menyetujui desain {label} sebagai versi final.", Approve button (disabled until valid).<br>• **Errors:**<br>&nbsp;&nbsp;– The name does not match: say which name is expected.<br>&nbsp;&nbsp;– The version is no longer the latest, or is already approved (`409`): close the dialog and refresh the view.<br>• Clients only (the owner uses `O10`). Shown only on the latest version in `in_review`, never on an archived project.<br>• If the client still has unsent drafts: warn "Kamu punya 3 feedback yang belum dikirim" with options to send them first or discard them. |
-| `O06` | **Before/After compare** | Choose any two versions; frames matched by title.<br>• Draggable divider and keyboard arrows.<br>• **Edge cases:**<br>&nbsp;&nbsp;– A frame exists in one version only: say so, and let the user choose another frame.<br>&nbsp;&nbsp;– The two frames have different sizes or ratios: align them to the same width and state that the heights differ.<br>&nbsp;&nbsp;– Only one version exists: the compare entry point is hidden or disabled with a reason. |
-| `O07` | **Copy WA summary** | Chooses Open or Resolved pins of the active version, previews the text, then copies it.<br>• **Edge cases:**<br>&nbsp;&nbsp;– Zero pins in the chosen status: say so instead of copying empty text.<br>&nbsp;&nbsp;– Very long summaries: copying still works; WhatsApp handles length.<br>&nbsp;&nbsp;– Clipboard blocked: fall back to selectable text. |
-| `O08` | **Unsent drafts reminder** | Triggered by leaving the page or approving. "Kirim sekarang" / "Nanti saja". |
+| ID    | Overlay                    | States and edge cases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `O05` | **Approval dialog**        | Version label, name field, checkbox with "Saya menyetujui desain {label} sebagai versi final.", Approve button (disabled until valid).<br>• **Errors:**<br>&nbsp;&nbsp;– The name does not match: say which name is expected.<br>&nbsp;&nbsp;– The version is no longer the latest, or is already approved (`409`): close the dialog and refresh the view.<br>• Clients only (the owner uses `O10`). Shown only on the latest version in `in_review`, never on an archived project.<br>• If the client still has unsent drafts: warn "Kamu punya 3 feedback yang belum dikirim" with options to send them first or discard them. |
+| `O06` | **Before/After compare**   | Choose any two versions; frames matched by title.<br>• Draggable divider and keyboard arrows.<br>• **Edge cases:**<br>&nbsp;&nbsp;– A frame exists in one version only: say so, and let the user choose another frame.<br>&nbsp;&nbsp;– The two frames have different sizes or ratios: align them to the same width and state that the heights differ.<br>&nbsp;&nbsp;– Only one version exists: the compare entry point is hidden or disabled with a reason.                                                                                                                                                                    |
+| `O07` | **Copy WA summary**        | Chooses Open or Resolved pins of the active version, previews the text, then copies it.<br>• **Edge cases:**<br>&nbsp;&nbsp;– Zero pins in the chosen status: say so instead of copying empty text.<br>&nbsp;&nbsp;– Very long summaries: copying still works; WhatsApp handles length.<br>&nbsp;&nbsp;– Clipboard blocked: fall back to selectable text.                                                                                                                                                                                                                                                                        |
+| `O08` | **Unsent drafts reminder** | Triggered by leaving the page or approving. "Kirim sekarang" / "Nanti saja".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ### `S09` Account settings — `/settings`
+
 **Who:** Owner.
 
 - **Sections:**
@@ -373,6 +390,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 ## 8. Demo — `/demo`
 
 ### `S08` Demo sandbox
+
 **Who:** Recruiter or prospect, no account.
 
 - **What it is:** The client review room (`S07`) and the owner workspace (`S06`) on the fictional "Redesign Landing Page KopiKita" project, with `v1` and `v2` pre-loaded.
@@ -392,11 +410,11 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 
 ## 9. Emails (designable)
 
-| ID | Email | Notes |
-|---|---|---|
+| ID    | Email           | Notes                                                 |
+| ----- | --------------- | ----------------------------------------------------- |
 | `E01` | Confirm sign-up | Supabase template, SignOff branding, Indonesian copy. |
-| `E02` | Magic link | Same template family; states the link's expiry. |
-| `E03` | Reset password | Same; says to ignore it if the user did not ask. |
+| `E02` | Magic link      | Same template family; states the link's expiry.       |
+| `E03` | Reset password  | Same; says to ignore it if the user did not ask.      |
 
 (Feedback and approval notification emails are Phase 3. In MVP, the dashboard badge does that job.)
 
@@ -441,12 +459,12 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 
 The former open questions, now settled and written into `PRD.md` §3.7, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md` and `SECURITY_AND_AUTH.md`:
 
-| # | Question | Decision | Screens affected |
-|---|---|---|---|
-| 1 | Who changes pin status? | Owner sets `in_progress` / `resolved`; client can only reopen their own pins | `C02`, `S07` |
-| 2 | Drafts on an outdated version | Still submittable, with a warning; pins keep their version tag | `S07`, `C07` |
-| 3 | Edit and delete | Authors edit or delete their own comments; owner deletes any pin; nothing on approved versions | `C02` |
-| 4 | Project lifecycle | Archive (reversible, link read-only) and permanent delete (type the title) | `S05`, `S06`, `O09`, `S07`, `S07b` |
-| 5 | Frames after upload | Rename and reorder any time; add/remove only via a new version | `S06` |
-| 6 | Account settings | Minimal `/settings`: studio name, email, password, sign out everywhere, delete account | `S09`, `G01` |
-| 7 | Owner approving for the client | Owner can record an approval given elsewhere, always labelled "Dicatat oleh desainer"; only clients use the in-app Approve | `S06`, `O10`, `S07c` |
+| #   | Question                       | Decision                                                                                                                   | Screens affected                   |
+| --- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | Who changes pin status?        | Owner sets `in_progress` / `resolved`; client can only reopen their own pins                                               | `C02`, `S07`                       |
+| 2   | Drafts on an outdated version  | Still submittable, with a warning; pins keep their version tag                                                             | `S07`, `C07`                       |
+| 3   | Edit and delete                | Authors edit or delete their own comments; owner deletes any pin; nothing on approved versions                             | `C02`                              |
+| 4   | Project lifecycle              | Archive (reversible, link read-only) and permanent delete (type the title)                                                 | `S05`, `S06`, `O09`, `S07`, `S07b` |
+| 5   | Frames after upload            | Rename and reorder any time; add/remove only via a new version                                                             | `S06`                              |
+| 6   | Account settings               | Minimal `/settings`: studio name, email, password, sign out everywhere, delete account                                     | `S09`, `G01`                       |
+| 7   | Owner approving for the client | Owner can record an approval given elsewhere, always labelled "Dicatat oleh desainer"; only clients use the in-app Approve | `S06`, `O10`, `S07c`               |

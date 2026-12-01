@@ -41,25 +41,26 @@ Buka `http://localhost:3000/demo` di dua tab berbeda untuk melihat sinkronisasi 
 ### Opsi B — Full Stack dengan Supabase
 
 1. **Buat proyek Supabase** lalu jalankan file migrasi SQL secara **berurutan** di **Supabase Dashboard → SQL Editor**:
-    1. [supabase/migrations/001_initial_schema.sql](supabase/migrations/001_initial_schema.sql) — 8 tabel, fungsi atomik `create_pin(...)`, dan bucket Storage private `design-assets`.
-    2. [supabase/migrations/002_owner_read_only_rls.sql](supabase/migrations/002_owner_read_only_rls.sql) — mengubah policy pemilik menjadi read-only (`FOR SELECT` saja) sehingga seluruh penulisan wajib melewati Route Handler.
+   1. [supabase/migrations/001_initial_schema.sql](supabase/migrations/001_initial_schema.sql) — 8 tabel, fungsi atomik `create_pin(...)`, dan bucket Storage private `design-assets`.
+   2. [supabase/migrations/002_owner_read_only_rls.sql](supabase/migrations/002_owner_read_only_rls.sql) — mengubah policy pemilik menjadi read-only (`FOR SELECT` saja) sehingga seluruh penulisan wajib melewati Route Handler.
 2. **Siapkan `.env.local`:** salin [.env.example](.env.example) menjadi `.env.local` dan isi semua variabel:
-    - `NEXT_PUBLIC_SUPABASE_URL` (atau `SUPABASE_URL` yang otomatis di-bridge oleh [next.config.ts](next.config.ts))
-    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-    - `SUPABASE_SERVICE_ROLE_KEY` _(server-only)_
-    - `GUEST_SESSION_SECRET` _(minimal 32 karakter acak, server-only)_
-    - `IP_HASH_SECRET` _(secret untuk hash IP di `join_attempts`, server-only)_
-    - `CRON_SECRET` _(bearer token untuk cron `/api/cron/cleanup-uploads` di [vercel.json](vercel.json))_
+   - `NEXT_PUBLIC_SUPABASE_URL` (atau `SUPABASE_URL` yang otomatis di-bridge oleh [next.config.ts](next.config.ts))
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` _(server-only)_
+   - `GUEST_SESSION_SECRET` _(minimal 32 karakter acak, server-only)_
+   - `IP_HASH_SECRET` _(secret untuk hash IP di `join_attempts`, server-only)_
+   - `CRON_SECRET` _(bearer token untuk cron `/api/cron/cleanup-uploads` di [vercel.json](vercel.json))_
 3. **Konfigurasi Supabase Auth URLs:**
    Di **Authentication → URL Configuration**, tambahkan `http://localhost:3000/auth/callback` dan `http://localhost:3000/reset-password` ke **Redirect URLs** (untuk production, ubah **Site URL** ke domain production dan tambahkan callback domain production di **Redirect URLs**).
 4. **Jalankan server & verifikasi:**
-    ```powershell
-    npm run dev
-    npx tsc --noEmit
-    npm run lint
-    npm test
-    npm run build
-    ```
+
+   ```powershell
+   npm run dev
+   npm run check     # typecheck + lint + format + unit test
+   npm run build
+   ```
+
+   Mau ikut mengembangkan? Baca [CONTRIBUTING.md](CONTRIBUTING.md) dulu: alur branch, format commit, dan apa yang dicek otomatis oleh hook & CI.
 
 ---
 
@@ -78,7 +79,8 @@ src/
 │   ├── dashboard/               # Daftar proyek owner + filter status & pencarian
 │   ├── demo/                    # Sandbox interaktif offline-ready
 │   ├── opengraph-image.tsx      # OG cover 1200×630 statis
-│   ├── robots.ts & sitemap.ts   # Aturan crawler & sitemap publik (/ & /demo)
+│   ├── robots.ts & sitemap.ts   # Aturan crawler & sitemap publik (/, /demo, /privasi)
+│   ├── manifest.ts              # Web app manifest (nama, warna, ikon)
 │   └── page.tsx                 # Landing page statis CDN-cached + JSON-LD
 ├── components/                  # Atomic Design (dependensi hanya boleh mengalir ke bawah)
 │   ├── atoms/                   # StatusBadge, PresenceAvatars, ConnectionBanner, InlineError, LandingAuthLink
@@ -118,6 +120,9 @@ Aturan lengkap tersimpan di [AGENTS.md](AGENTS.md). Poin paling kritis sebelum m
 | Topik                                                | Dokumen                                                |
 | ---------------------------------------------------- | ------------------------------------------------------ |
 | Aturan coding, style & standar test                  | [docs/CODING_RULES.md](docs/CODING_RULES.md)           |
+| Alur kontribusi, commit, PR & otomasi                | [CONTRIBUTING.md](CONTRIBUTING.md)                     |
+| Cara menulis test, helper & jebakan E2E              | [docs/TESTING.md](docs/TESTING.md)                     |
+| Deploy Supabase/Vercel & smoke test                  | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)               |
 | Keputusan arsitektur (ADR)                           | [docs/adr/README.md](docs/adr/README.md)               |
 | Scope produk MVP & non-goals                         | [docs/PRD.md](docs/PRD.md)                             |
 | Topologi sistem, kontrak API, Realtime & koordinat   | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)           |
