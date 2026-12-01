@@ -28,15 +28,26 @@ describe("coordinates math (positive, negative, & anomaly cases)", () => {
       xNorm: 0,
       yNorm: 0,
     });
-    expect(clientPointToNormalized(150, 200, { left: 0, top: 0, width: -500, height: 100 })).toEqual({
+    expect(
+      clientPointToNormalized(150, 200, { left: 0, top: 0, width: -500, height: 100 })
+    ).toEqual({
       xNorm: 0,
       yNorm: 0,
     });
-    expect(clientPointToNormalized(150, 200, { left: 0, top: 0, width: Number.NaN, height: 200 })).toEqual({
+    expect(
+      clientPointToNormalized(150, 200, { left: 0, top: 0, width: Number.NaN, height: 200 })
+    ).toEqual({
       xNorm: 0,
       yNorm: 1,
     });
-    expect(clientPointToNormalized(Number.NaN, Number.POSITIVE_INFINITY, { left: 0, top: 0, width: 800, height: 600 })).toEqual({
+    expect(
+      clientPointToNormalized(Number.NaN, Number.POSITIVE_INFINITY, {
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+      })
+    ).toEqual({
       xNorm: 0,
       yNorm: 0,
     });
@@ -53,9 +64,7 @@ describe("coordinates math (positive, negative, & anomaly cases)", () => {
     const rect = { left: 0, top: 0, width: 1000, height: 500 };
 
     // Bottom-right to top-left
-    expect(
-      dragRectToNormalizedBox({ x: 600, y: 300 }, { x: 200, y: 100 }, rect)
-    ).toEqual({
+    expect(dragRectToNormalizedBox({ x: 600, y: 300 }, { x: 200, y: 100 }, rect)).toEqual({
       kind: "box",
       xNorm: 0.2,
       yNorm: 0.2,
@@ -64,9 +73,7 @@ describe("coordinates math (positive, negative, & anomaly cases)", () => {
     });
 
     // Top-right to bottom-left
-    expect(
-      dragRectToNormalizedBox({ x: 800, y: 50 }, { x: 300, y: 250 }, rect)
-    ).toEqual({
+    expect(dragRectToNormalizedBox({ x: 800, y: 50 }, { x: 300, y: 250 }, rect)).toEqual({
       kind: "box",
       xNorm: 0.3,
       yNorm: 0.1,
@@ -75,9 +82,7 @@ describe("coordinates math (positive, negative, & anomaly cases)", () => {
     });
 
     // Bottom-left to top-right starting outside canvas and ending beyond bottom-right
-    expect(
-      dragRectToNormalizedBox({ x: -500, y: 900 }, { x: 5000, y: -200 }, rect)
-    ).toEqual({
+    expect(dragRectToNormalizedBox({ x: -500, y: 900 }, { x: 5000, y: -200 }, rect)).toEqual({
       kind: "box",
       xNorm: 0,
       yNorm: 0,

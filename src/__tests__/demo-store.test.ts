@@ -88,13 +88,17 @@ describe("demo-store standalone sandbox (positive, negative, & corrupted storage
     expect(addedComment.body).toBe("Sedang dikerjakan ya");
 
     const withEdit = demoEditComment(withReply, addedComment.id, "Sudah beres, cek v3");
-    const edited = withEdit.pins.find((p) => p.id === pinId)!.comments.find((c) => c.id === addedComment.id)!;
+    const edited = withEdit.pins
+      .find((p) => p.id === pinId)!
+      .comments.find((c) => c.id === addedComment.id)!;
     expect(edited.body).toBe("Sudah beres, cek v3");
     expect(edited.edited_at).not.toBeNull();
 
     const withCommentDeleted = demoDeleteComment(withEdit, addedComment.id);
     expect(
-      withCommentDeleted.pins.find((p) => p.id === pinId)!.comments.some((c) => c.id === addedComment.id)
+      withCommentDeleted.pins
+        .find((p) => p.id === pinId)!
+        .comments.some((c) => c.id === addedComment.id)
     ).toBe(false);
 
     const withPinDeleted = demoDeletePin(withCommentDeleted, pinId);
@@ -104,9 +108,7 @@ describe("demo-store standalone sandbox (positive, negative, & corrupted storage
   it("rejects approving old v1, locks v2 after client ACC, and restores clean state on reset", () => {
     const initial = createInitialDemoBundle("client");
 
-    expect(() =>
-      demoApproveVersion(initial, "demo-ver-v1", "Budi — KopiKita")
-    ).toThrow(/terbaru/);
+    expect(() => demoApproveVersion(initial, "demo-ver-v1", "Budi — KopiKita")).toThrow(/terbaru/);
 
     const approved = demoApproveVersion(initial, "demo-ver-v2", "budi — kopikita");
     expect(approved.versions.find((v) => v.id === "demo-ver-v2")?.status).toBe("approved");
@@ -127,11 +129,9 @@ describe("demo-store standalone sandbox (positive, negative, & corrupted storage
   });
 
   it("falls back gracefully when localStorage or BroadcastChannel throws", () => {
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new DOMException("QuotaExceededError");
-      });
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError");
+    });
 
     const initial = createInitialDemoBundle("client");
     expect(() =>

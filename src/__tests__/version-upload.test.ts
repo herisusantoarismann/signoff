@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   framePath,
   sniffImageMime,
+  thumbPath,
   validatePlannedUploads,
 } from "@/lib/upload/design-upload";
 
@@ -90,7 +91,9 @@ describe("design upload rules", () => {
     expect(validatePlannedUploads([{ type: "image/png", size: 1000 }])).toBeNull();
     expect(validatePlannedUploads([])).toMatch(/Minimal 1/);
     expect(validatePlannedUploads([{ type: "image/svg+xml", size: 10 }])).toMatch(/tidak didukung/);
-    expect(validatePlannedUploads([{ type: "image/png", size: 11 * 1024 * 1024 }])).toMatch(/10 MB/);
+    expect(validatePlannedUploads([{ type: "image/png", size: 11 * 1024 * 1024 }])).toMatch(
+      /10 MB/
+    );
     expect(
       validatePlannedUploads(Array.from({ length: 31 }, () => ({ type: "image/png", size: 1 })))
     ).toMatch(/Maksimal 30/);
@@ -110,20 +113,30 @@ describe("version upload API (direct-to-Storage)", () => {
     mocks.db.mockResolvedValueOnce({ data: project });
     mocks.createSignedUploadUrl.mockResolvedValue({ data: { token: "t" }, error: null });
     const res = await uploadUrlsPost(
-      jsonReq("http://x/api", { files: [{ type: "image/png", size: 5 * 1024 * 1024 }, { type: "image/jpeg", size: 10 }] }),
+      jsonReq("http://x/api", {
+        files: [
+          { type: "image/png", size: 5 * 1024 * 1024 },
+          { type: "image/jpeg", size: 10 },
+        ],
+      }),
       { params: Promise.resolve({ id: PROJECT_ID }) }
     );
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.uploads).toHaveLength(2);
-    expect(body.uploads[0].path).toBe(framePath(PROJECT_ID, body.versionId, body.uploads[0].frameId, "png"));
+    expect(body.uploads[0].path).toBe(
+      framePath(PROJECT_ID, body.versionId, body.uploads[0].frameId, "png")
+    );
     expect(body.uploads[1].path.endsWith(".jpg")).toBe(true);
   });
 
   it("rejects a file whose bytes are not an image even if labelled .png, and removes the upload", async () => {
     const path = framePath(PROJECT_ID, VERSION_ID, FRAME_ID, "png");
     mocks.db.mockResolvedValueOnce({ data: project });
-    mocks.list.mockResolvedValue({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 40 } }], error: null });
+    mocks.list.mockResolvedValue({
+      data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 40 } }],
+      error: null,
+    });
     mocks.download.mockResolvedValue({ data: blobOf(HTML), error: null });
     const res = await finalizePost(
       jsonReq("http://x/api", { versionId: VERSION_ID, frames: [{ frameId: FRAME_ID, path }] }),
@@ -139,7 +152,12 @@ describe("version upload API (direct-to-Storage)", () => {
     const res = await finalizePost(
       jsonReq("http://x/api", {
         versionId: VERSION_ID,
-        frames: [{ frameId: FRAME_ID, path: `projects/other-project/versions/${VERSION_ID}/${FRAME_ID}.png` }],
+        frames: [
+          {
+            frameId: FRAME_ID,
+            path: `projects/other-project/versions/${VERSION_ID}/${FRAME_ID}.png`,
+          },
+        ],
       }),
       { params: Promise.resolve({ id: PROJECT_ID }) }
     );
@@ -161,7 +179,10 @@ describe("version upload API (direct-to-Storage)", () => {
 
   it("records the version when every object checks out", async () => {
     const path = framePath(PROJECT_ID, VERSION_ID, FRAME_ID, "png");
-    mocks.list.mockResolvedValue({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 2048 } }], error: null });
+    mocks.list.mockResolvedValue({
+      data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 2048 } }],
+      error: null,
+    });
     mocks.download.mockResolvedValue({ data: blobOf(PNG), error: null });
     mocks.db
       .mockResolvedValueOnce({ data: project }) // owner project check
@@ -181,8 +202,58 @@ describe("version upload API (direct-to-Storage)", () => {
     const versionInsert = mocks.db.mock.calls.find(
       ([s]) => s.table === "design_versions" && s.op === "insert"
     );
-    expect(versionInsert?.[0].payload).toMatchObject({ id: VERSION_ID, version_number: 2, label: "v2" });
+    expect(versionInsert?.[0].payload).toMatchObject({
+      id: VERSION_ID,
+      version_number: 2,
+      label: "v2",
+    });
     expect(mocks.broadcast).toHaveBeenCalledWith("tok", "version_created", expect.any(Object));
+  });
+
+  it("keeps a valid WebP thumbnail in frame_meta and drops a fake one without failing the upload", async () => {
+    const frameB = "44444444-4444-4444-8444-444444444444";
+    const pathA = framePath(PROJECT_ID, VERSION_ID, FRAME_ID, "png");
+    const pathB = framePath(PROJECT_ID, VERSION_ID, frameB, "png");
+    const thumbA = thumbPath(PROJECT_ID, VERSION_ID, FRAME_ID);
+    const thumbB = thumbPath(PROJECT_ID, VERSION_ID, frameB);
+    mocks.list.mockResolvedValue({
+      data: [
+        { name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 2048 } },
+        { name: `${frameB}.png`, id: "o2", metadata: { size: 2048 } },
+        { name: `${FRAME_ID}.thumb.webp`, id: "t1", metadata: { size: 9000 } },
+        { name: `${frameB}.thumb.webp`, id: "t2", metadata: { size: 9000 } },
+      ],
+      error: null,
+    });
+    mocks.download.mockImplementation(async (p: string) => ({
+      data: blobOf(p === thumbA ? WEBP : p === thumbB ? HTML : PNG),
+      error: null,
+    }));
+    mocks.db
+      .mockResolvedValueOnce({ data: project })
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: { id: VERSION_ID, label: "v1" }, error: null })
+      .mockResolvedValueOnce({ data: [{ id: FRAME_ID }, { id: frameB }], error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+
+    const res = await finalizePost(
+      jsonReq("http://x/api", {
+        versionId: VERSION_ID,
+        frames: [
+          { frameId: FRAME_ID, path: pathA, thumbPath: thumbA },
+          { frameId: frameB, path: pathB, thumbPath: thumbB },
+        ],
+      }),
+      { params: Promise.resolve({ id: PROJECT_ID }) }
+    );
+    expect(res.status).toBe(201);
+    const framesInsert = mocks.db.mock.calls.find(
+      ([s]) => s.table === "design_frames" && s.op === "insert"
+    );
+    const rows = framesInsert?.[0].payload as { id: string; frame_meta: unknown }[];
+    expect(rows.find((r) => r.id === FRAME_ID)?.frame_meta).toEqual({ thumb_path: thumbA });
+    expect(rows.find((r) => r.id === frameB)?.frame_meta).toBeNull();
+    expect(mocks.remove).toHaveBeenCalledWith([thumbB]);
   });
 
   it("blocks unauthenticated (401) and archived projects (409) in upload-urls & finalize", async () => {
@@ -232,7 +303,10 @@ describe("version upload API (direct-to-Storage)", () => {
     // Zero-byte Storage object
     mocks.remove.mockClear();
     mocks.db.mockResolvedValueOnce({ data: project });
-    mocks.list.mockResolvedValueOnce({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 0 } }], error: null });
+    mocks.list.mockResolvedValueOnce({
+      data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 0 } }],
+      error: null,
+    });
     const zeroRes = await finalizePost(
       jsonReq("http://x/api", { versionId: VERSION_ID, frames: [{ frameId: FRAME_ID, path }] }),
       { params: Promise.resolve({ id: PROJECT_ID }) }
@@ -242,7 +316,10 @@ describe("version upload API (direct-to-Storage)", () => {
 
     // DB frame insert fails -> rolls back design_versions row + removes storage objects
     mocks.remove.mockClear();
-    mocks.list.mockResolvedValueOnce({ data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 1024 } }], error: null });
+    mocks.list.mockResolvedValueOnce({
+      data: [{ name: `${FRAME_ID}.png`, id: "o1", metadata: { size: 1024 } }],
+      error: null,
+    });
     mocks.download.mockResolvedValueOnce({ data: blobOf(PNG), error: null });
     mocks.db
       .mockResolvedValueOnce({ data: project })

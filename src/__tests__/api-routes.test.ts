@@ -70,6 +70,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           state.inFilters[col] = vals;
           return chain;
         },
+        gt: () => chain,
         gte: (col: string, val: unknown) => {
           state.gteFilters[col] = val;
           return chain;
@@ -82,10 +83,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         limit: () => chain,
         maybeSingle: async () => mocks.dbHandler(state, "maybeSingle"),
         single: async () => mocks.dbHandler(state, "single"),
-        then: (
-          resolve: (val: unknown) => void,
-          reject: (err: unknown) => void
-        ) => Promise.resolve(mocks.dbHandler(state, "many")).then(resolve, reject),
+        then: (resolve: (val: unknown) => void, reject: (err: unknown) => void) =>
+          Promise.resolve(mocks.dbHandler(state, "many")).then(resolve, reject),
       };
       return chain;
     },
@@ -104,9 +103,15 @@ vi.mock("@/lib/security/actor", () => ({
 
 import { POST as joinPost } from "@/app/api/review/[token]/join/route";
 import { POST as pinsPost } from "@/app/api/review/[token]/pins/route";
-import { PATCH as pinPatch, DELETE as pinDelete } from "@/app/api/review/[token]/pins/[pinId]/route";
+import {
+  PATCH as pinPatch,
+  DELETE as pinDelete,
+} from "@/app/api/review/[token]/pins/[pinId]/route";
 import { POST as submitPost } from "@/app/api/review/[token]/pins/submit/route";
-import { PATCH as commentPatch, DELETE as commentDelete } from "@/app/api/review/[token]/comments/[commentId]/route";
+import {
+  PATCH as commentPatch,
+  DELETE as commentDelete,
+} from "@/app/api/review/[token]/comments/[commentId]/route";
 import { POST as approvePost } from "@/app/api/review/[token]/versions/[versionId]/approve/route";
 import { DELETE as projectDelete } from "@/app/api/projects/[id]/route";
 
@@ -166,9 +171,12 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
   describe("POST /api/review/[token]/join", () => {
     it("returns 404 for unknown share token and 429 when rate-limit threshold is reached", async () => {
       mocks.dbHandler.mockResolvedValueOnce({ data: null });
-      const res404 = await joinPost(jsonReq("http://localhost/api/review/bad/join", "POST", { guestName: "Budi" }), {
-        params: Promise.resolve({ token: "bad" }),
-      });
+      const res404 = await joinPost(
+        jsonReq("http://localhost/api/review/bad/join", "POST", { guestName: "Budi" }),
+        {
+          params: Promise.resolve({ token: "bad" }),
+        }
+      );
       expect(res404.status).toBe(404);
 
       // Sequence for a passcode project: project, insert attempt, IP fail count, project fail count
@@ -312,10 +320,16 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
 
     it("enforces archived & approved locks (409), clamps extreme coords to [0,1], and keeps client drafts private", async () => {
       // Archived lock -> 409
-      mocks.getReviewActor.mockResolvedValueOnce({ role: "owner", name: "Raka", ownerId: "owner-1" });
+      mocks.getReviewActor.mockResolvedValueOnce({
+        role: "owner",
+        name: "Raka",
+        ownerId: "owner-1",
+      });
       mocks.dbHandler
         .mockResolvedValueOnce({ data: { ...baseProject, archived_at: "2026-11-26T00:00:00Z" } })
-        .mockResolvedValueOnce({ data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" } })
+        .mockResolvedValueOnce({
+          data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" },
+        })
         .mockResolvedValueOnce({ data: inReviewV2 });
       const archivedRes = await pinsPost(
         jsonReq("http://localhost/api/review/tok-live/pins", "POST", {
@@ -336,8 +350,11 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         .mockResolvedValueOnce({ data: baseProject })
         .mockResolvedValueOnce({ count: 0 }) // guest flood check: pins in last minute
         .mockResolvedValueOnce({ count: 0 }) // guest flood check: comments in last minute
-        .mockResolvedValueOnce({ data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" } })
+        .mockResolvedValueOnce({
+          data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" },
+        })
         .mockResolvedValueOnce({ data: inReviewV2 })
+        .mockResolvedValueOnce({ data: null }) // no newer version than v2
         .mockResolvedValueOnce({
           data: {
             id: "pin-draft-1",
@@ -412,12 +429,19 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
     });
 
     it("submits owner pins immediately with broadcast and returns submittedCount: 0 when client has no drafts", async () => {
-      mocks.getReviewActor.mockResolvedValueOnce({ role: "owner", name: "Raka", ownerId: "owner-1" });
+      mocks.getReviewActor.mockResolvedValueOnce({
+        role: "owner",
+        name: "Raka",
+        ownerId: "owner-1",
+      });
       mocks.rpc.mockResolvedValueOnce({ data: [{ pin_id: "pin-owner-1" }], error: null });
       mocks.dbHandler
         .mockResolvedValueOnce({ data: baseProject })
-        .mockResolvedValueOnce({ data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" } })
+        .mockResolvedValueOnce({
+          data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" },
+        })
         .mockResolvedValueOnce({ data: inReviewV2 })
+        .mockResolvedValueOnce({ data: null }) // no newer version than v2
         .mockResolvedValueOnce({
           data: { id: "pin-owner-1", pin_number: 2, submitted_at: "2026-11-27T00:00:00Z" },
         })
@@ -498,11 +522,15 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         .mockResolvedValueOnce({
           data: { id: "c-owner", pin_id: "pin-1", author_role: "owner", author_session_id: null },
         })
-        .mockResolvedValueOnce({ data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" } })
+        .mockResolvedValueOnce({
+          data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" },
+        })
         .mockResolvedValueOnce({ data: { version_id: "ver-2" } })
         .mockResolvedValueOnce({ data: inReviewV2 });
       const forbidComment = await commentPatch(
-        jsonReq("http://localhost/api/review/tok-live/comments/c-owner", "PATCH", { body: "Hacked" }),
+        jsonReq("http://localhost/api/review/tok-live/comments/c-owner", "PATCH", {
+          body: "Hacked",
+        }),
         { params: Promise.resolve({ token: "tok-live", commentId: "c-owner" }) }
       );
       expect(forbidComment.status).toBe(403);
@@ -516,7 +544,9 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         .mockResolvedValueOnce({
           data: { id: "c-a", pin_id: "pin-1", author_role: "client", author_session_id: "guest-A" },
         })
-        .mockResolvedValueOnce({ data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" } })
+        .mockResolvedValueOnce({
+          data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" },
+        })
         .mockResolvedValueOnce({ data: { version_id: "ver-2" } })
         .mockResolvedValueOnce({ data: inReviewV2 });
       const badJsonRes = await commentPatch(
@@ -532,7 +562,9 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
         .mockResolvedValueOnce({
           data: { id: "c-a", pin_id: "pin-1", author_role: "client", author_session_id: "guest-A" },
         })
-        .mockResolvedValueOnce({ data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" } })
+        .mockResolvedValueOnce({
+          data: { frame_id: "frame-1", submitted_at: "2026-11-26T10:00:00Z" },
+        })
         .mockResolvedValueOnce({ data: { version_id: "ver-2" } })
         .mockResolvedValueOnce({ data: inReviewV2 })
         .mockResolvedValueOnce({
@@ -558,7 +590,11 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       const v1 = { ...inReviewV2, id: "ver-1", version_number: 1, label: "v1" };
 
       // Owner blocked -> 403
-      mocks.getReviewActor.mockResolvedValueOnce({ role: "owner", name: "Raka", ownerId: "owner-1" });
+      mocks.getReviewActor.mockResolvedValueOnce({
+        role: "owner",
+        name: "Raka",
+        ownerId: "owner-1",
+      });
       mocks.dbHandler
         .mockResolvedValueOnce({ data: baseProject })
         .mockResolvedValueOnce({ data: [inReviewV2, v1] });
@@ -618,7 +654,13 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
     });
 
     it("submits drafts on open versions and skips (not fails) drafts on a version approved meanwhile", async () => {
-      const approvedV1 = { ...inReviewV2, id: "ver-1", version_number: 1, label: "v1", status: "approved" };
+      const approvedV1 = {
+        ...inReviewV2,
+        id: "ver-1",
+        version_number: 1,
+        label: "v1",
+        status: "approved",
+      };
       mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
       mocks.dbHandler
         .mockResolvedValueOnce({ data: baseProject })

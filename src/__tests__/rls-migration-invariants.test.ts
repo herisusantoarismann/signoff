@@ -52,6 +52,8 @@ describe("Supabase Migration & RLS 002 Invariants", () => {
   it("preserves atomic create_pin(...) RPC and avoids anon table write policies in 001", () => {
     expect(m001).toMatch(/CREATE OR REPLACE FUNCTION public\.create_pin\(/i);
     const m001NoComments = m001.replace(/--.*$/gm, "");
-    expect(m001NoComments).not.toMatch(/CREATE POLICY[\s\S]*?\bTO\s+(anon|public)\b[\s\S]*?\bFOR\s+(ALL|INSERT|UPDATE|DELETE)\b/i);
+    expect(m001NoComments).not.toMatch(
+      /CREATE POLICY[\s\S]*?\bTO\s+(anon|public)\b[\s\S]*?\bFOR\s+(ALL|INSERT|UPDATE|DELETE)\b/i
+    );
   });
 });

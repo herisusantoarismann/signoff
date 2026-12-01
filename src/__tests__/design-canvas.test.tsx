@@ -57,9 +57,7 @@ describe("UI Organisms & Molecules (Atomic Design, positive & edge workflows)", 
   it("shows a cached image immediately instead of sticking on 'Memuat gambar desain...'", () => {
     // Simulate a browser cache hit: the image is already complete when React mounts it,
     // so no load event will fire after our handler is attached.
-    const complete = vi
-      .spyOn(HTMLImageElement.prototype, "complete", "get")
-      .mockReturnValue(true);
+    const complete = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
     const natural = vi
       .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
       .mockReturnValue(1280);
@@ -130,10 +128,7 @@ describe("UI Organisms & Molecules (Atomic Design, positive & edge workflows)", 
       toJSON: () => ({}),
     });
 
-    fireEvent(
-      surface,
-      new MouseEvent("pointerup", { bubbles: true, clientX: 500, clientY: 250 })
-    );
+    fireEvent(surface, new MouseEvent("pointerup", { bubbles: true, clientX: 500, clientY: 250 }));
     const textarea = screen.getByPlaceholderText(/Tulis revisi spesifik/i);
     const saveBtn = screen.getByRole("button", { name: "Simpan" });
 
@@ -147,10 +142,7 @@ describe("UI Organisms & Molecules (Atomic Design, positive & edge workflows)", 
     expect(onCreatePin).not.toHaveBeenCalled();
 
     // Re-open, fill valid comment, and submit
-    fireEvent(
-      surface,
-      new MouseEvent("pointerup", { bubbles: true, clientX: 250, clientY: 125 })
-    );
+    fireEvent(surface, new MouseEvent("pointerup", { bubbles: true, clientX: 250, clientY: 125 }));
     fireEvent.change(screen.getByPlaceholderText(/Tulis revisi spesifik/i), {
       target: { value: "Besarkan tombol pesan" },
     });

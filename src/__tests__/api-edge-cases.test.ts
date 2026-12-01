@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { NextRequest } from "next/server";
+import type * as HttpModule from "@/lib/supabase/http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanCommentBody, MAX_COMMENT_LENGTH, MAX_GUEST_WRITES_PER_MINUTE, sanitizeClientMeta } from "@/lib/security/input-limits";
+import {
+  cleanCommentBody,
+  MAX_COMMENT_LENGTH,
+  MAX_GUEST_WRITES_PER_MINUTE,
+  sanitizeClientMeta,
+} from "@/lib/security/input-limits";
 
 const mocks = vi.hoisted(() => ({
   getAuthenticatedOwner: vi.fn(),
@@ -22,7 +28,7 @@ vi.mock("@/lib/security/actor", () => ({
   getReviewActor: (...args: unknown[]) => mocks.getReviewActor(...args),
 }));
 vi.mock("@/lib/supabase/http", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/supabase/http")>("@/lib/supabase/http");
+  const actual = await vi.importActual<typeof HttpModule>("@/lib/supabase/http");
   return {
     ...actual,
     deleteProjectStoragePrefix: (...args: unknown[]) => mocks.deleteProjectStoragePrefix(...args),
@@ -54,7 +60,10 @@ vi.mock("@/lib/supabase/admin", () => ({
         maybeSingle: async () => mocks.dbHandler(state, "maybeSingle"),
         single: async () => mocks.dbHandler(state, "single"),
         then: (res: (v: unknown) => void, rej: (e: unknown) => void) =>
-          Promise.resolve(mocks.dbHandler(state, "many")).then(resolvePayload => res(resolvePayload), rej),
+          Promise.resolve(mocks.dbHandler(state, "many")).then(
+            (resolvePayload) => res(resolvePayload),
+            rej
+          ),
       };
       return chain;
     },
@@ -183,7 +192,12 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({
-        data: { id: "pin-1", project_id: "proj-1", frame_id: "frm-1", submitted_at: "2026-11-30T00:00:00Z" },
+        data: {
+          id: "pin-1",
+          project_id: "proj-1",
+          frame_id: "frm-1",
+          submitted_at: "2026-11-30T00:00:00Z",
+        },
       })
       .mockResolvedValueOnce({ data: { version_id: "ver-2" } })
       .mockResolvedValueOnce({ data: { ...latestInReview, status: "approved" } });
@@ -198,7 +212,13 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({
-        data: { id: "pin-1", project_id: "proj-1", frame_id: "frm-1", pin_number: 3, submitted_at: "2026-11-30T00:00:00Z" },
+        data: {
+          id: "pin-1",
+          project_id: "proj-1",
+          frame_id: "frm-1",
+          pin_number: 3,
+          submitted_at: "2026-11-30T00:00:00Z",
+        },
       })
       .mockResolvedValueOnce({ data: { version_id: "ver-2" } })
       .mockResolvedValueOnce({ data: latestInReview })
@@ -208,11 +228,19 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
       params: Promise.resolve({ token: "tok-1", pinId: "pin-1" }),
     });
     expect(okRes.status).toBe(201);
-    expect(mocks.broadcastReviewEvent).toHaveBeenCalledWith("tok-1", "comment_created", expect.any(Object));
+    expect(mocks.broadcastReviewEvent).toHaveBeenCalledWith(
+      "tok-1",
+      "comment_created",
+      expect.any(Object)
+    );
   });
 
   it("POST /record-approval enforces owner lock rules, atomic race conflict (409), and formats external sources", async () => {
-    mocks.getAuthenticatedOwner.mockResolvedValue({ id: "owner-1", email: "d@studio.id", studioName: "KopiStudio" });
+    mocks.getAuthenticatedOwner.mockResolvedValue({
+      id: "owner-1",
+      email: "d@studio.id",
+      studioName: "KopiStudio",
+    });
 
     // Missing clientName (400)
     mocks.dbHandler
@@ -249,24 +277,44 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
     mocks.dbHandler
       .mockResolvedValueOnce({ data: activeProject })
       .mockResolvedValueOnce({ data: [latestInReview] })
-      .mockResolvedValueOnce({ data: { ...latestInReview, status: "approved", approval_source: "whatsapp" }, error: null })
+      .mockResolvedValueOnce({
+        data: { ...latestInReview, status: "approved", approval_source: "whatsapp" },
+        error: null,
+      })
       .mockResolvedValueOnce({ data: null, error: null });
     const okRes = await recordApprovalPost(
-      jsonReq("http://x/ra", "POST", { clientName: "Bu Sari", source: "telegram", note: "ACC via chat" }),
+      jsonReq("http://x/ra", "POST", {
+        clientName: "Bu Sari",
+        source: "telegram",
+        note: "ACC via chat",
+      }),
       { params: Promise.resolve({ id: "proj-1", versionId: "ver-2" }) }
     );
     expect(okRes.status).toBe(200);
-    expect(mocks.broadcastReviewEvent).toHaveBeenCalledWith("tok-1", "version_approved", expect.any(Object));
+    expect(mocks.broadcastReviewEvent).toHaveBeenCalledWith(
+      "tok-1",
+      "version_approved",
+      expect.any(Object)
+    );
   });
 
   it("PATCH /versions/[versionId] blocks archived/approved/invalid payloads and updates status + notes cleanly", async () => {
-    mocks.getAuthenticatedOwner.mockResolvedValue({ id: "owner-1", email: "d@studio.id", studioName: "Studio" });
+    mocks.getAuthenticatedOwner.mockResolvedValue({
+      id: "owner-1",
+      email: "d@studio.id",
+      studioName: "Studio",
+    });
 
     // Archived project (409)
-    mocks.dbHandler.mockResolvedValueOnce({ data: { ...activeProject, archived_at: "2026-11-30T00:00:00Z" } });
-    const archRes = await versionPatch(jsonReq("http://x/v", "PATCH", { status: "changes_requested" }), {
-      params: Promise.resolve({ id: "proj-1", versionId: "ver-2" }),
+    mocks.dbHandler.mockResolvedValueOnce({
+      data: { ...activeProject, archived_at: "2026-11-30T00:00:00Z" },
     });
+    const archRes = await versionPatch(
+      jsonReq("http://x/v", "PATCH", { status: "changes_requested" }),
+      {
+        params: Promise.resolve({ id: "proj-1", versionId: "ver-2" }),
+      }
+    );
     expect(archRes.status).toBe(409);
 
     // Malformed JSON (400)
@@ -303,7 +351,10 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
     mocks.dbHandler
       .mockResolvedValueOnce({ data: activeProject })
       .mockResolvedValueOnce({ data: latestInReview })
-      .mockResolvedValueOnce({ data: { ...latestInReview, status: "changes_requested" }, error: null })
+      .mockResolvedValueOnce({
+        data: { ...latestInReview, status: "changes_requested" },
+        error: null,
+      })
       .mockResolvedValueOnce({ data: null, error: null });
     const okRes = await versionPatch(
       jsonReq("http://x/v", "PATCH", { status: "changes_requested", notes: " Update header " }),
@@ -318,18 +369,28 @@ describe("Input Limits, Account Deletion, Version Mutations & Reply Edge Cases",
 
   it("DELETE /api/account validates confirmEmail and removes storage + DB + Auth user", async () => {
     mocks.getAuthenticatedOwner.mockResolvedValueOnce(null);
-    const unauth = await accountDelete(jsonReq("http://x/acc", "DELETE", { confirmEmail: "a@b.c" }));
+    const unauth = await accountDelete(
+      jsonReq("http://x/acc", "DELETE", { confirmEmail: "a@b.c" })
+    );
     expect(unauth.status).toBe(401);
 
-    mocks.getAuthenticatedOwner.mockResolvedValue({ id: "owner-1", email: "Raka@Studio.id", studioName: "Studio" });
-    const mismatch = await accountDelete(jsonReq("http://x/acc", "DELETE", { confirmEmail: "wrong@studio.id" }));
+    mocks.getAuthenticatedOwner.mockResolvedValue({
+      id: "owner-1",
+      email: "Raka@Studio.id",
+      studioName: "Studio",
+    });
+    const mismatch = await accountDelete(
+      jsonReq("http://x/acc", "DELETE", { confirmEmail: "wrong@studio.id" })
+    );
     expect(mismatch.status).toBe(400);
 
     mocks.dbHandler
       .mockResolvedValueOnce({ data: [{ id: "proj-1" }, { id: "proj-2" }] })
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });
-    const ok = await accountDelete(jsonReq("http://x/acc", "DELETE", { confirmEmail: " raka@studio.id " }));
+    const ok = await accountDelete(
+      jsonReq("http://x/acc", "DELETE", { confirmEmail: " raka@studio.id " })
+    );
     expect(ok.status).toBe(200);
     expect(mocks.deleteProjectStoragePrefix).toHaveBeenCalledTimes(2);
     expect(mocks.deleteProjectStoragePrefix).toHaveBeenCalledWith("proj-1");

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildAutoReleaseNotes } from "@/lib/utils/release-notes";
-import { buildWhatsAppShareUrl, formatWhatsAppSummary } from "@/lib/utils/wa-summary";
+import {
+  buildWhatsAppShareUrl,
+  buildWhatsAppTextUrl,
+  formatWhatsAppSummary,
+} from "@/lib/utils/wa-summary";
 import {
   formatDeadlineDate,
   formatIndonesianDateTime,
@@ -163,9 +167,12 @@ describe("WA summary, auto release notes & Indonesian dates utilities", () => {
     });
     expect(withPass.startsWith("https://wa.me/?text=")).toBe(true);
     const decoded = decodeURIComponent(withPass.replace("https://wa.me/?text=", ""));
+    expect(decoded).toContain("SignOff");
     expect(decoded).toContain("Passcode: 0420");
     expect(decoded).toContain("Brand & Packaging #1");
     expect(decoded).toContain("https://signoff.app/r/abc?x=1&y=2");
+
+    expect(buildWhatsAppTextUrl("Halo & tes")).toBe("https://wa.me/?text=Halo%20%26%20tes");
 
     const noPass = buildWhatsAppShareUrl({
       reviewUrl: "https://signoff.app/r/abc",

@@ -88,7 +88,9 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
       />
     );
 
-    const textarea = screen.getByPlaceholderText("Apa yang berubah di versi ini...") as HTMLTextAreaElement;
+    const textarea = screen.getByPlaceholderText(
+      "Apa yang berubah di versi ini..."
+    ) as HTMLTextAreaElement;
     expect(textarea.value).toBe("Ringkasan v2");
 
     const pasteAddCountBeforeTyping = addSpy.mock.calls.filter(([evt]) => evt === "paste").length;
@@ -100,7 +102,7 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
     const pasteAddCountAfterTyping = addSpy.mock.calls.filter(([evt]) => evt === "paste").length;
     expect(pasteAddCountAfterTyping).toBe(1);
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -118,10 +120,9 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
 
     const config = robots();
     const rule = Array.isArray(config.rules) ? config.rules[0] : config.rules;
-    expect(rule.allow).toEqual(["/", "/demo"]);
-    expect(rule.disallow).toContain("/r/");
-    expect(rule.disallow).toContain("/api/");
-    expect(rule.disallow).toContain("/dashboard");
+    expect(rule.allow).toEqual(["/"]);
+    // Private pages must stay crawlable so their noindex is seen; only endpoints are blocked.
+    expect(rule.disallow).toEqual(["/api/", "/auth/"]);
     expect(config.sitemap).toBe("https://signoff.id/sitemap.xml");
     expect(buildRobotsRules().sitemap).toBe("https://signoff.id/sitemap.xml");
 
@@ -130,6 +131,7 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
     expect(entries.map((e) => e.url)).toEqual([
       "https://signoff.id/",
       "https://signoff.id/demo",
+      "https://signoff.id/privasi",
     ]);
 
     if (origApp === undefined) delete process.env.NEXT_PUBLIC_APP_URL;

@@ -45,6 +45,12 @@ vi.mock("@/lib/supabase/client", () => ({
 
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
 
+/** The hook loads the Supabase SDK lazily; let that import settle before driving the channel. */
+const flushLazySdk = () =>
+  act(async () => {
+    await vi.dynamicImportSettled();
+  });
+
 // ---------- Fixtures ----------
 function version(id: string, n: number): DesignVersionRecord {
   return {
@@ -80,7 +86,13 @@ function frame(id: string, versionId: string): DesignFrameRecord {
   };
 }
 
-function pin(id: string, frameId: string, n: number, status: PinRecord["status"], body: string): PinRecord {
+function pin(
+  id: string,
+  frameId: string,
+  n: number,
+  status: PinRecord["status"],
+  body: string
+): PinRecord {
   const comment = {
     id: `c-${id}`,
     pin_id: id,
@@ -152,6 +164,7 @@ describe("useReviewRealtime", () => {
   it("treats broadcasts as refetch signals only, batching bursts into one call", async () => {
     const onSignal = vi.fn();
     renderHook(() => useReviewRealtime({ shareToken: "tok", actor, onSignal }));
+    await flushLazySdk();
 
     // A forged event with a malicious payload: the hook has no way to apply it.
     act(() => {
@@ -173,21 +186,181 @@ describe("useReviewRealtime", () => {
       ({ a }) => useReviewRealtime({ shareToken: "tok", actor: a, onSignal: () => onSignal() }),
       { initialProps: { a: actor } }
     );
+    await flushLazySdk();
     // New actor object with the same identity + new inline callback: must not resubscribe.
     const handlerBefore = channelMock.handlers["broadcast:pin_created"];
     rerender({ a: { ...actor } });
     expect(channelMock.handlers["broadcast:pin_created"]).toBe(handlerBefore);
 
-    act(() => channelMock.emitStatus("SUBSCRIBED"));
+    await act(async () => {
+      channelMock.emitStatus("SUBSCRIBED");
+    });
     await act(async () => {
       vi.advanceTimersByTime(500);
     });
     expect(onSignal).not.toHaveBeenCalled(); // first subscribe is not a resync
 
-    act(() => channelMock.emitStatus("SUBSCRIBED")); // reconnect
+    await act(async () => {
+      channelMock.emitStatus("SUBSCRIBED");
+    }); // reconnect
     await act(async () => {
       vi.advanceTimersByTime(500);
     });
     expect(onSignal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useReviewRealtime: connection, presence, cleanup", () => {
+  const actor: ReviewActor = { role: "client", name: "Budi", guestId: "g1" };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    channelMock.reset();
+    channelMock.channel.presenceState = () => ({});
+    channelMock.channel.track.mockClear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does nothing without a share token or actor", () => {
+    const { result } = renderHook(() =>
+      useReviewRealtime({ shareToken: null, actor, onSignal: vi.fn() })
+    );
+    expect(channelMock.handlers["broadcast:pin_created"]).toBeUndefined();
+    expect(result.current.connectionState).toBe("connected");
+    renderHook(() => useReviewRealtime({ shareToken: "tok", actor: null, onSignal: vi.fn() }));
+    expect(channelMock.handlers["broadcast:pin_created"]).toBeUndefined();
+  });
+
+  it("lists who is online from presence and tracks itself after subscribing", async () => {
+    channelMock.channel.presenceState = () =>
+      ({
+        g1: [{ actorName: "Budi", role: "client" }],
+        o1: [{ actorName: "Raka", role: "owner" }],
+        empty: [],
+      }) as never;
+    const { result } = renderHook(() =>
+      useReviewRealtime({ shareToken: "tok", actor, onSignal: vi.fn() })
+    );
+    await flushLazySdk();
+    act(() => channelMock.handlers["presence:sync"]?.());
+    expect(result.current.presenceMembers).toEqual([
+      { key: "g1", actorName: "Budi", role: "client" },
+      { key: "o1", actorName: "Raka", role: "owner" },
+    ]);
+    await act(async () => {
+      channelMock.emitStatus("SUBSCRIBED");
+    });
+    expect(channelMock.channel.track).toHaveBeenCalledWith({ actorName: "Budi", role: "client" });
+  });
+
+  it("shows reconnecting on channel errors and timeouts", async () => {
+    const { result } = renderHook(() =>
+      useReviewRealtime({ shareToken: "tok", actor, onSignal: vi.fn() })
+    );
+    await flushLazySdk();
+    await act(async () => {
+      channelMock.emitStatus("CHANNEL_ERROR");
+    });
+    expect(result.current.connectionState).toBe("reconnecting");
+    await act(async () => {
+      channelMock.emitStatus("SUBSCRIBED");
+    });
+    expect(result.current.connectionState).toBe("connected");
+    await act(async () => {
+      channelMock.emitStatus("TIMED_OUT");
+    });
+    expect(result.current.connectionState).toBe("reconnecting");
+    await act(async () => {
+      channelMock.emitStatus("CLOSED");
+    });
+    expect(result.current.connectionState).toBe("reconnecting");
+  });
+
+  it("offline → online shows 'restored' then 'connected' and resyncs", async () => {
+    const onSignal = vi.fn();
+    const { result } = renderHook(() => useReviewRealtime({ shareToken: "tok", actor, onSignal }));
+    await flushLazySdk();
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(result.current.connectionState).toBe("offline");
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(result.current.connectionState).toBe("restored");
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(result.current.connectionState).toBe("connected");
+    expect([...(onSignal.mock.calls[0][0] as Set<string>)]).toEqual(["resync"]);
+  });
+
+  it("dropping again within 3 s stays offline (bug fix)", async () => {
+    const { result } = renderHook(() =>
+      useReviewRealtime({ shareToken: "tok", actor, onSignal: vi.fn() })
+    );
+    await flushLazySdk();
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(result.current.connectionState).toBe("offline");
+  });
+
+  it("resyncs when the tab becomes visible, not when hidden; cleans up on unmount", async () => {
+    const onSignal = vi.fn();
+    const { unmount } = renderHook(() => useReviewRealtime({ shareToken: "tok", actor, onSignal }));
+    await flushLazySdk();
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(onSignal).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    unmount();
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onSignal).not.toHaveBeenCalled(); // pending batch is dropped with the component
+  });
+
+  it("does not subscribe when unmounted before the lazily loaded SDK arrives", async () => {
+    const { unmount } = renderHook(() =>
+      useReviewRealtime({ shareToken: "tok", actor, onSignal: vi.fn() })
+    );
+    unmount();
+    await flushLazySdk();
+    expect(channelMock.handlers["broadcast:pin_created"]).toBeUndefined();
+  });
+
+  it("uses the owner id as presence key for designers", async () => {
+    renderHook(() =>
+      useReviewRealtime({
+        shareToken: "tok",
+        actor: { role: "owner", name: "Raka", ownerId: "o1" },
+        onSignal: vi.fn(),
+      })
+    );
+    await flushLazySdk();
+    await act(async () => {
+      channelMock.emitStatus("SUBSCRIBED");
+    });
+    expect(channelMock.channel.track).toHaveBeenCalledWith({ actorName: "Raka", role: "owner" });
   });
 });
