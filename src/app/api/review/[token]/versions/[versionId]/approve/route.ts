@@ -1,10 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
-import {
-  assertCanApproveVersion,
-  buildApprovalStatement,
-} from "@/lib/future/revision-policy";
+import { assertCanApproveVersion, buildApprovalStatement } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import type { DesignVersionRecord } from "@/lib/domain/types";
@@ -71,7 +68,10 @@ export async function POST(
     if (error) throw error;
     if (!updated) {
       return NextResponse.json(
-        { error: "Versi ini sudah tidak menunggu review. Muat ulang halaman.", code: "VERSION_NOT_IN_REVIEW" },
+        {
+          error: "Versi ini sudah tidak menunggu review. Muat ulang halaman.",
+          code: "VERSION_NOT_IN_REVIEW",
+        },
         { status: 409 }
       );
     }

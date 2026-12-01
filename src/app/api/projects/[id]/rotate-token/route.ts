@@ -1,12 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { generateShareToken } from "@/lib/security/guest-session";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
 
-export async function POST(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function POST(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const check = await requireOwnerProject(id);
@@ -15,10 +12,7 @@ export async function POST(
     const newToken = generateShareToken();
     const admin = createAdminSupabaseClient();
 
-    const { error } = await admin
-      .from("projects")
-      .update({ share_token: newToken })
-      .eq("id", id);
+    const { error } = await admin.from("projects").update({ share_token: newToken }).eq("id", id);
 
     if (error) throw error;
 

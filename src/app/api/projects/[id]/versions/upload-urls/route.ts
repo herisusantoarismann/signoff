@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
 import {
   ALLOWED_UPLOAD_MIME,
   framePath,
+  thumbPath,
   validatePlannedUploads,
   type PlannedFrameUpload,
 } from "@/lib/upload/design-upload";
@@ -14,10 +15,7 @@ import {
  * upload straight to Storage (bypassing Vercel's ~4.5 MB request body limit).
  * Body: { files: [{ type, size }] }. Nothing is recorded until POST /versions finalizes.
  */
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id: projectId } = await context.params;
     const check = await requireOwnerProject(projectId);
@@ -37,16 +35,33 @@ export async function POST(
 
     const admin = createAdminSupabaseClient();
     const versionId = crypto.randomUUID();
-    const uploads: { frameId: string; path: string; token: string }[] = [];
+    const uploads: {
+      frameId: string;
+      path: string;
+      token: string;
+      thumbPath: string;
+      thumbToken: string;
+    }[] = [];
 
     for (const file of files!) {
       const frameId = crypto.randomUUID();
       const path = framePath(projectId, versionId, frameId, ALLOWED_UPLOAD_MIME[file.type]);
-      const { data, error } = await admin.storage
-        .from("design-assets")
-        .createSignedUploadUrl(path);
-      if (error || !data) throw error ?? new Error("createSignedUploadUrl failed");
-      uploads.push({ frameId, path, token: data.token });
+      const thumb = thumbPath(projectId, versionId, frameId);
+      const bucket = admin.storage.from("design-assets");
+      const [main, small] = await Promise.all([
+        bucket.createSignedUploadUrl(path),
+        bucket.createSignedUploadUrl(thumb),
+      ]);
+      if (main.error || !main.data) throw main.error ?? new Error("createSignedUploadUrl failed");
+      if (small.error || !small.data)
+        throw small.error ?? new Error("createSignedUploadUrl failed");
+      uploads.push({
+        frameId,
+        path,
+        token: main.data.token,
+        thumbPath: thumb,
+        thumbToken: small.data.token,
+      });
     }
 
     return NextResponse.json({ versionId, uploads });

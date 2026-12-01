@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getAuthenticatedOwner } from "@/lib/security/actor";
 import { deleteProjectStoragePrefix, handleApiError } from "@/lib/supabase/http";
@@ -29,10 +29,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const rawName = typeof body.studio_name === "string" ? body.studio_name.trim() : "";
     if (rawName.length > 60) {
-      return NextResponse.json(
-        { error: "Nama studio maksimal 60 karakter." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Nama studio maksimal 60 karakter." }, { status: 400 });
     }
 
     const admin = createAdminSupabaseClient();
@@ -57,19 +54,14 @@ export async function DELETE(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const confirmEmail = typeof body.confirmEmail === "string" ? body.confirmEmail.trim().toLowerCase() : "";
+    const confirmEmail =
+      typeof body.confirmEmail === "string" ? body.confirmEmail.trim().toLowerCase() : "";
     if (!owner.email || confirmEmail !== owner.email.toLowerCase()) {
-      return NextResponse.json(
-        { error: "Email konfirmasi tidak cocok." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Email konfirmasi tidak cocok." }, { status: 400 });
     }
 
     const admin = createAdminSupabaseClient();
-    const { data: projects } = await admin
-      .from("projects")
-      .select("id")
-      .eq("owner_id", owner.id);
+    const { data: projects } = await admin.from("projects").select("id").eq("owner_id", owner.id);
 
     for (const p of projects ?? []) {
       await deleteProjectStoragePrefix(p.id);

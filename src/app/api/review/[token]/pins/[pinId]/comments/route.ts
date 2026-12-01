@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanMutateReview } from "@/lib/future/revision-policy";

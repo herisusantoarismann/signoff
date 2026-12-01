@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { clamp01 } from "@/lib/canvas/coordinates";
@@ -10,14 +10,16 @@ import {
   cleanCommentBody,
   sanitizeClientMeta,
 } from "@/lib/security/input-limits";
-import type { DesignVersionRecord, PinCategory, PinCommentRecord, PinKind } from "@/lib/domain/types";
+import type {
+  DesignVersionRecord,
+  PinCategory,
+  PinCommentRecord,
+  PinKind,
+} from "@/lib/domain/types";
 
 const ALLOWED_CATS = new Set<PinCategory>(["copy", "layout", "visual", "bug", "general"]);
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ token: string }> }
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await context.params;
     const ctx = await requireReviewContext(token);
@@ -31,10 +33,7 @@ export async function POST(
     const kind: PinKind = body.kind === "box" ? "box" : "point";
     const category: PinCategory = ALLOWED_CATS.has(body.category) ? body.category : "general";
     if (!frameId || typeof body.body !== "string" || !body.body.trim()) {
-      return NextResponse.json(
-        { error: "Frame dan isi komentar wajib diisi." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Frame dan isi komentar wajib diisi." }, { status: 400 });
     }
     const commentBody = cleanCommentBody(body.body);
     if (ctx.actor.role === "client" && ctx.actor.guestId) {
@@ -64,6 +63,25 @@ export async function POST(
       version: version as DesignVersionRecord,
       actorRole: ctx.actor.role,
     });
+
+    // Feedback goes on the latest version only (the review UI locks older ones); without this a
+    // crafted request could still pin on v1 after v2 was uploaded.
+    const { data: newer } = await admin
+      .from("design_versions")
+      .select("id")
+      .eq("project_id", ctx.project.id)
+      .gt("version_number", (version as DesignVersionRecord).version_number)
+      .limit(1)
+      .maybeSingle();
+    if (newer) {
+      return NextResponse.json(
+        {
+          error: "Versi ini sudah ada yang lebih baru. Beri feedback di versi terbaru.",
+          code: "NOT_LATEST_VERSION",
+        },
+        { status: 409 }
+      );
+    }
 
     const xNorm = clamp01(Number(body.xNorm));
     const yNorm = clamp01(Number(body.yNorm));

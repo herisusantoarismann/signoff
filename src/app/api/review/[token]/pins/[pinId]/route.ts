@@ -1,10 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanMutateReview } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
-import type { DesignVersionRecord, PinCategory, PinCommentRecord, PinStatus } from "@/lib/domain/types";
+import type {
+  DesignVersionRecord,
+  PinCategory,
+  PinCommentRecord,
+  PinStatus,
+} from "@/lib/domain/types";
 
 const ALLOWED_CATS = new Set<PinCategory>(["copy", "layout", "visual", "bug", "general"]);
 const ALLOWED_STATUSES = new Set<PinStatus>(["open", "in_progress", "resolved"]);

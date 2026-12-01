@@ -1,13 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { buildReviewBundle, getReviewActor } from "@/lib/security/actor";
 import { handleApiError } from "@/lib/supabase/http";
 import type { ProjectRecord } from "@/lib/domain/types";
 
-export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ token: string }> }
-) {
+export async function GET(_req: NextRequest, context: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await context.params;
     const admin = createAdminSupabaseClient();

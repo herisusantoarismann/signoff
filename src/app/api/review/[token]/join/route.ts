@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getRequestIp } from "@/lib/security/actor";
 import {
@@ -28,10 +28,7 @@ function rateLimited() {
   );
 }
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ token: string }> }
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await context.params;
     const admin = createAdminSupabaseClient();

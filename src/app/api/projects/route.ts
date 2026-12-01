@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getAuthenticatedOwner } from "@/lib/security/actor";
 import { handleApiError } from "@/lib/supabase/http";
@@ -18,7 +18,9 @@ export async function GET() {
     const admin = createAdminSupabaseClient();
     const { data: projects, error } = await admin
       .from("projects")
-      .select("id, owner_id, title, client_name, share_token, passcode_hash, review_due_at, owner_last_viewed_at, archived_at, created_at")
+      .select(
+        "id, owner_id, title, client_name, share_token, passcode_hash, review_due_at, owner_last_viewed_at, archived_at, created_at"
+      )
       .eq("owner_id", owner.id)
       .order("created_at", { ascending: false });
 
@@ -62,8 +64,7 @@ export async function GET() {
       const submittedPinSet = new Set(submittedPins.map((pin) => pin.id));
       const newClientPins = submittedPins.filter(
         (pin) =>
-          pin.author_role === "client" &&
-          new Date(pin.submitted_at as string).getTime() > viewedAt
+          pin.author_role === "client" && new Date(pin.submitted_at as string).getTime() > viewedAt
       ).length;
       const newClientComments = (commentsRes.data ?? []).filter(
         (c) =>
@@ -73,7 +74,8 @@ export async function GET() {
           new Date(c.created_at).getTime() > viewedAt
       ).length;
 
-      const lastAct = (actRes.data ?? []).find((a) => a.project_id === p.id)?.created_at ?? p.created_at;
+      const lastAct =
+        (actRes.data ?? []).find((a) => a.project_id === p.id)?.created_at ?? p.created_at;
 
       return {
         id: p.id,
@@ -109,7 +111,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Payload JSON tidak valid." }, { status: 400 });
+    }
     const title = typeof body.title === "string" ? body.title.trim() : "";
     const clientName =
       typeof body.client_name === "string" && body.client_name.trim()
@@ -131,10 +136,7 @@ export async function POST(req: NextRequest) {
     let passcodeHash: string | null = null;
     if (passcode) {
       if (!validatePasscodeFormat(passcode)) {
-        return NextResponse.json(
-          { error: "Passcode harus tepat 4 digit angka." },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: "Passcode harus tepat 4 digit angka." }, { status: 400 });
       }
       passcodeHash = hashPasscode(passcode);
     }

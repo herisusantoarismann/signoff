@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
+import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 
 export async function PATCH(
   req: NextRequest,
@@ -45,10 +46,7 @@ export async function PATCH(
     }
 
     if (Object.keys(updates).length === 0) {
-      return NextResponse.json(
-        { error: "Tidak ada perubahan yang dikirim." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Tidak ada perubahan yang dikirim." }, { status: 400 });
     }
 
     const admin = createAdminSupabaseClient();
@@ -86,6 +84,12 @@ export async function PATCH(
         metadata: { versionLabel: version.label },
       });
     }
+
+    // The client's open review must see "Revisi diminta" / new notes without a reload.
+    await broadcastReviewEvent(check.project.share_token, "version_updated", {
+      versionId,
+      status: updated.status,
+    });
 
     return NextResponse.json({ version: updated });
   } catch (err) {

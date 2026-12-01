@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanCreatePin } from "@/lib/future/revision-policy";
@@ -6,10 +6,7 @@ import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import type { DesignVersionRecord, PinCommentRecord } from "@/lib/domain/types";
 
-export async function POST(
-  _req: NextRequest,
-  context: { params: Promise<{ token: string }> }
-) {
+export async function POST(_req: NextRequest, context: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await context.params;
     const ctx = await requireReviewContext(token);
@@ -37,14 +34,9 @@ export async function POST(
     const versionIds = Array.from(
       new Set(drafts.map((d) => (d.design_frames as { version_id: string }).version_id))
     );
-    const { data: versions } = await admin
-      .from("design_versions")
-      .select("*")
-      .in("id", versionIds);
+    const { data: versions } = await admin.from("design_versions").select("*").in("id", versionIds);
 
-    const versionMap = new Map(
-      ((versions ?? []) as DesignVersionRecord[]).map((v) => [v.id, v])
-    );
+    const versionMap = new Map(((versions ?? []) as DesignVersionRecord[]).map((v) => [v.id, v]));
 
     const versionIdOf = (d: (typeof drafts)[number]) =>
       (d.design_frames as { version_id: string }).version_id;
@@ -107,9 +99,7 @@ export async function POST(
     });
 
     for (const p of updatedPins ?? []) {
-      const pinComments = ((comments ?? []) as PinCommentRecord[]).filter(
-        (c) => c.pin_id === p.id
-      );
+      const pinComments = ((comments ?? []) as PinCommentRecord[]).filter((c) => c.pin_id === p.id);
       await broadcastReviewEvent(ctx.project.share_token, "pin_created", {
         pin: { ...p, comments: pinComments },
       });

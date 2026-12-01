@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
@@ -6,14 +6,18 @@ import {
   ALLOWED_UPLOAD_MIME,
   MAX_FRAMES_PER_VERSION,
   MAX_FRAME_BYTES,
+  MAX_THUMB_BYTES,
   framePath,
   isUuid,
   sniffImageMime,
+  thumbPath,
 } from "@/lib/upload/design-upload";
 
 interface FinalizeFrame {
   frameId: string;
   path: string;
+  /** Optional small preview at `{frameId}.thumb.webp`; ignored (not fatal) when invalid. */
+  thumbPath?: string;
   title?: string;
   width?: number;
   height?: number;
@@ -28,10 +32,7 @@ interface FinalizeFrame {
  * for this project/version/frame, be at most 10 MB, and really be a PNG/JPEG/WebP (checked from
  * the file's bytes, not its label). On any failure the uploaded objects are removed.
  */
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id: projectId } = await context.params;
     const check = await requireOwnerProject(projectId);
@@ -63,8 +64,8 @@ export async function POST(
     const bucket = admin.storage.from("design-assets");
     const folder = `projects/${projectId}/versions/${versionId}`;
     const issuedPaths = frames
-      .map((f) => (typeof f?.path === "string" ? f.path : ""))
-      .filter((p) => p.startsWith(`${folder}/`));
+      .flatMap((f) => [f?.path, f?.thumbPath])
+      .filter((p): p is string => typeof p === "string" && p.startsWith(`${folder}/`));
 
     const reject = async (message: string) => {
       if (issuedPaths.length > 0) await bucket.remove(issuedPaths);
@@ -93,13 +94,17 @@ export async function POST(
     const { data: listed, error: listErr } = await bucket.list(folder, { limit: 100 });
     if (listErr) throw listErr;
     const sizeByName = new Map(
-      (listed ?? []).map((o) => [o.name, Number((o.metadata as { size?: number } | null)?.size ?? 0)])
+      (listed ?? []).map((o) => [
+        o.name,
+        Number((o.metadata as { size?: number } | null)?.size ?? 0),
+      ])
     );
     for (const f of frames) {
       const name = f.path.slice(folder.length + 1);
       const size = sizeByName.get(name);
       if (size === undefined) return reject("Ada file yang belum selesai diunggah. Coba lagi.");
-      if (size <= 0 || size > MAX_FRAME_BYTES) return reject("Ukuran file melebihi batas maksimal 10 MB.");
+      if (size <= 0 || size > MAX_FRAME_BYTES)
+        return reject("Ukuran file melebihi batas maksimal 10 MB.");
     }
 
     // 3. Content must really be an image of the declared kind.
@@ -112,6 +117,30 @@ export async function POST(
         return reject("Salah satu file bukan gambar PNG, JPG, atau WebP yang valid.");
       }
     }
+
+    // 3b. Thumbnails are optional: keep one only if it sits at the expected path, exists, is
+    // small and really is WebP. A bad thumbnail never fails the upload; the rail then falls
+    // back to the full image.
+    const validThumbByFrame = new Map<string, string>();
+    const rejectedThumbs: string[] = [];
+    for (const f of frames) {
+      if (typeof f.thumbPath !== "string") continue;
+      const expected = thumbPath(projectId, versionId, f.frameId);
+      const size = sizeByName.get(expected.slice(folder.length + 1));
+      let ok =
+        f.thumbPath === expected && size !== undefined && size > 0 && size <= MAX_THUMB_BYTES;
+      if (ok) {
+        const { data: blob } = await bucket.download(expected);
+        const head = blob
+          ? new Uint8Array(await blob.slice(0, 16).arrayBuffer())
+          : new Uint8Array();
+        ok = sniffImageMime(head) === "image/webp";
+      }
+      if (ok) validThumbByFrame.set(f.frameId, expected);
+      else if (f.thumbPath.startsWith(`${folder}/`) && size !== undefined)
+        rejectedThumbs.push(f.thumbPath);
+    }
+    if (rejectedThumbs.length > 0) await bucket.remove(rejectedThumbs);
 
     // 4. Record the version and its frames.
     const { data: existingVersions } = await admin
@@ -141,7 +170,10 @@ export async function POST(
       // 23505 = unique violation: another upload claimed this version number at the same time.
       if ((verErr as { code?: string }).code === "23505") {
         return NextResponse.json(
-          { error: "Ada upload versi lain yang baru selesai. Muat ulang lalu coba lagi.", code: "VERSION_CONFLICT" },
+          {
+            error: "Ada upload versi lain yang baru selesai. Muat ulang lalu coba lagi.",
+            code: "VERSION_CONFLICT",
+          },
           { status: 409 }
         );
       }
@@ -158,6 +190,9 @@ export async function POST(
       width_px: Math.min(20000, Math.max(1, Math.round(Number(f.width) || 1280))),
       height_px: Math.min(40000, Math.max(1, Math.round(Number(f.height) || 800))),
       sort_order: i,
+      frame_meta: validThumbByFrame.has(f.frameId)
+        ? { thumb_path: validThumbByFrame.get(f.frameId) }
+        : null,
     }));
 
     const { data: insertedFrames, error: framesErr } = await admin
@@ -181,7 +216,10 @@ export async function POST(
       version: versionRow,
     });
 
-    return NextResponse.json({ version: versionRow, frames: insertedFrames ?? [] }, { status: 201 });
+    return NextResponse.json(
+      { version: versionRow, frames: insertedFrames ?? [] },
+      { status: 201 }
+    );
   } catch (err) {
     return handleApiError(err);
   }
