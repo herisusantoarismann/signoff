@@ -1,0 +1,6 @@
+# Everyone commits LF line endings, whatever their OS or editor (see .editorconfig).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary

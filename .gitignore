@@ -13,6 +13,9 @@ next-env.d.ts
 # Testing, AI scratch & OS
 coverage/
 tsconfig.tsbuildinfo
+/test-results/
+/playwright-report/
+/.next-verify/
 .impeccable/
 .playwright-mcp/
 .DS_Store

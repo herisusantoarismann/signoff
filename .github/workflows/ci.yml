@@ -1,0 +1,38 @@
+name: CI
+
+# The same gate every contributor runs locally (`npm run check` + build), enforced on GitHub so
+# style and quality do not depend on who wrote the code.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Tests mock Supabase; these only need to be present and long enough.
+      GUEST_SESSION_SECRET: ci-only-guest-secret-0123456789abcdef
+      NEXT_PUBLIC_APP_URL: https://signoff.example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint -- --max-warnings=0
+      - name: Format
+        run: npm run format:check
+      - name: Unit & component tests (with coverage)
+        run: npm run test:coverage
+      - name: Build
+        run: npm run build

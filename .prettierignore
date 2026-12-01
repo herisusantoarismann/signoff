@@ -1,0 +1,17 @@
+# Generated or vendored output
+.next/
+.next-verify/
+coverage/
+test-results/
+playwright-report/
+node_modules/
+.vercel/
+.impeccable/
+.playwright-mcp/
+package-lock.json
+next-env.d.ts
+*.tsbuildinfo
+# SQL migrations are hand-formatted and already applied in order
+supabase/migrations/
+# Email templates are pasted into Supabase and tuned for email clients
+supabase/templates/
