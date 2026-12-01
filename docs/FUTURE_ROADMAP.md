@@ -48,6 +48,15 @@ Turns SignOff from a visual review workspace into an end-to-end freelancer scope
 - Computed **in the browser** (e.g. `pixelmatch` on two downscaled `<canvas>` images), so there is zero server cost. Frames with different dimensions are scaled to the same width first; if aspect ratios differ too much, show "Ukuran frame berbeda, diff tidak tersedia".
 - Lets clients see exactly what changed without hunting.
 
+### 2.7 Bilingual Localization (`id` / `en`) — UI, Client Rooms & Auth Emails
+
+- **Typed Dictionaries (`src/lib/i18n/`):** Centralize UI copy into `id.ts` and `en.ts` with an `ID | EN` toggle across public pages (`/`, `/demo`, `/privasi`) and owner workspace (`/login`, `/dashboard`, `/projects/[id]`, `/settings`).
+- **Per-Project Client Language:** Add `projects.locale text NOT NULL DEFAULT 'id' CHECK (locale IN ('id', 'en'))` (additive migration) so designers can serve Indonesian clients in `id` and overseas clients in `en` automatically on `/r/[token]`, OpenGraph WhatsApp cards, `approval_statement` templates, date formatting, and WhatsApp share/recap texts.
+- **Localized API Error Codes:** Route Handlers return stable machine `code` fields (`VERSION_NOT_IN_REVIEW`, `SLOW_DOWN`, etc.) mapped by the UI according to active locale.
+- **Auth Email Templates Strategy:**
+  - _Free-Tier Option:_ Store `locale` in Supabase `user_metadata` during signup/settings and branch inside `supabase/templates/*.html` via Go template conditionals (`{{ if eq .Data.locale "en" }} ... {{ else }} ... {{ end }}`) with a bilingual subject line.
+  - _Custom Domain + Resend Option:_ Upgrade to a Supabase **Send Email Auth Hook** handled by Next.js + Resend for fully localized subject lines and bodies.
+
 ---
 
 ## Phase 3 — Workflow Automation & Multi-Format Media (Zero-Paid-Server Strategy)
