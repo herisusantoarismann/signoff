@@ -45,17 +45,9 @@ export function buildReviewPageMetadata(project: ReviewMetadataProject | null): 
       description,
       type: "website",
       siteName: SITE_NAME,
-      images: [
-        {
-          url: "/brand/icon-192.png",
-          width: 192,
-          height: 192,
-          alt: `${SITE_NAME} Visual Review`,
-        },
-      ],
     },
     twitter: {
-      card: "summary",
+      card: "summary_large_image",
       title,
       description,
     },

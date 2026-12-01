@@ -1,10 +1,8 @@
 import type { Metadata, MetadataRoute } from "next";
 
 export const SITE_NAME = "SignOff";
-export const SITE_TAGLINE =
-  "Visual Review & Revision Control Built for Clean Client Sign-Off";
-export const SITE_TITLE_DEFAULT =
-  "SignOff — Review Desain & ACC Klien Tanpa Drama";
+export const SITE_TAGLINE = "Visual Review & Revision Control Built for Clean Client Sign-Off";
+export const SITE_TITLE_DEFAULT = "SignOff — Review Desain & ACC Klien Tanpa Drama";
 export const SITE_TITLE_TEMPLATE = "%s — SignOff";
 export const SITE_DESCRIPTION =
   "Kirim satu link review ke klien lewat WhatsApp. Klien menandai titik revisi langsung di desain tanpa daftar akun, bandingkan v1 vs v2, dan kunci ACC final.";
@@ -42,8 +40,7 @@ export function getMetadataBaseUrl(): URL {
  */
 export function canonicalUrl(pathname: string): string {
   const base = getMetadataBaseUrl();
-  const normalized =
-    pathname === "/" ? "/" : `/${pathname.replace(/^\/+|\/+$/g, "")}`;
+  const normalized = pathname === "/" ? "/" : `/${pathname.replace(/^\/+|\/+$/g, "")}`;
   return new URL(normalized, base).toString();
 }
 
@@ -118,6 +115,12 @@ export function buildSitemapEntries(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 0.8,
     },
+    {
+      url: canonicalUrl("/privasi"),
+      lastModified: APP_BUILD_DATE,
+      changeFrequency: "yearly",
+      priority: 0.3,
+    },
   ];
 }
 
@@ -126,17 +129,12 @@ export function buildRobotsRules(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/demo"],
-        disallow: [
-          "/r/",
-          "/api/",
-          "/dashboard",
-          "/projects/",
-          "/settings",
-          "/login",
-          "/reset-password",
-          "/auth/",
-        ],
+        allow: ["/"],
+        // Only endpoints are blocked. Private pages (review links, dashboard, login…) stay
+        // crawlable on purpose: they answer with noindex (meta + X-Robots-Tag), and a crawler
+        // can only obey noindex on a page it is allowed to fetch. Blocking them here would let
+        // a review link shared publicly show up in results as a bare URL.
+        disallow: ["/api/", "/auth/"],
       },
     ],
     sitemap: canonicalUrl("/sitemap.xml"),

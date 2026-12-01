@@ -15,7 +15,4 @@ export {
   canonicalUrl,
   getMetadataBaseUrl,
 } from "./site";
-export {
-  buildReviewPageMetadata,
-  type ReviewMetadataProject,
-} from "./review-metadata";
+export { buildReviewPageMetadata, type ReviewMetadataProject } from "./review-metadata";
