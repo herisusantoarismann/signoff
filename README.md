@@ -132,3 +132,4 @@ Aturan lengkap tersimpan di [AGENTS.md](AGENTS.md). Poin paling kritis sebelum m
 | Daftar lengkap layar, modal, overlay & edge case UX  | [docs/SCREENS.md](docs/SCREENS.md)                     |
 | Identitas visual, logo SVG & nada bahasa             | [docs/BRANDING.md](docs/BRANDING.md)                   |
 | Peta pengembangan pasca-MVP                          | [docs/FUTURE_ROADMAP.md](docs/FUTURE_ROADMAP.md)       |
+| Riwayat rilis & versi (`SemVer`)                     | [CHANGELOG.md](CHANGELOG.md)                           |
