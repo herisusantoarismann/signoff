@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { normalizeLocale } from "@/lib/i18n/types";
 import type { ReviewMetadataProject } from "./review-metadata";
 
 /**
@@ -13,13 +14,14 @@ export async function fetchSafeReviewPreviewInfo(
   const admin = createAdminSupabaseClient();
   const { data: project } = await admin
     .from("projects")
-    .select("title, owner_id, archived_at")
+    .select("title, owner_id, archived_at, locale")
     .eq("share_token", token)
     .maybeSingle();
 
   if (!project) return null;
+  const locale = normalizeLocale((project as { locale?: unknown }).locale);
   if (project.archived_at) {
-    return { title: project.title, archived: true };
+    return { title: project.title, archived: true, locale };
   }
 
   const { data: profile } = await admin
@@ -32,5 +34,6 @@ export async function fetchSafeReviewPreviewInfo(
     title: project.title,
     studioName: profile?.studio_name ?? null,
     archived: false,
+    locale,
   };
 }
