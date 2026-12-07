@@ -1,18 +1,20 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
-import { assertCanMutateReview } from "@/lib/future/revision-policy";
+import { assertCanMutateReview, assertCanSetPinScope } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import type {
   DesignVersionRecord,
   PinCategory,
   PinCommentRecord,
+  PinScopeStatus,
   PinStatus,
 } from "@/lib/domain/types";
 
 const ALLOWED_CATS = new Set<PinCategory>(["copy", "layout", "visual", "bug", "general"]);
 const ALLOWED_STATUSES = new Set<PinStatus>(["open", "in_progress", "resolved"]);
+const ALLOWED_SCOPES = new Set<PinScopeStatus>(["in_scope", "out_of_scope"]);
 
 async function loadPinAndVersion(projectId: string, pinId: string) {
   const admin = createAdminSupabaseClient();
@@ -105,6 +107,19 @@ export async function PATCH(
       updates.category = body.category;
     }
 
+    if (body.scope_status !== undefined) {
+      if (!ALLOWED_SCOPES.has(body.scope_status)) {
+        return NextResponse.json({ error: "Status scope pin tidak valid." }, { status: 400 });
+      }
+      assertCanSetPinScope({
+        project: ctx.project,
+        version: loaded.version,
+        pin: loaded.pin,
+        actorRole: ctx.actor.role,
+      });
+      updates.scope_status = body.scope_status;
+    }
+
     if (Object.keys(updates).length === 0) {
       return NextResponse.json({ error: "Tidak ada perubahan." }, { status: 400 });
     }
@@ -126,16 +141,24 @@ export async function PATCH(
 
     const fullPin = { ...updated, comments: (comments ?? []) as PinCommentRecord[] };
 
-    if (updated.submitted_at !== null && updates.status) {
-      const actionType = updates.status === "resolved" ? "pin_resolved" : "pin_status_changed";
-      await admin.from("project_activity").insert({
-        project_id: ctx.project.id,
-        actor_name: ctx.actor.name,
-        action_type: actionType,
-        metadata: { pinNumber: updated.pin_number, status: updates.status },
-      });
-      await broadcastReviewEvent(ctx.project.share_token, "pin_updated", { pin: fullPin });
-    } else if (updated.submitted_at !== null) {
+    if (updated.submitted_at !== null) {
+      if (updates.status) {
+        const actionType = updates.status === "resolved" ? "pin_resolved" : "pin_status_changed";
+        await admin.from("project_activity").insert({
+          project_id: ctx.project.id,
+          actor_name: ctx.actor.name,
+          action_type: actionType,
+          metadata: { pinNumber: updated.pin_number, status: updates.status },
+        });
+      }
+      if (updates.scope_status && updates.scope_status !== loaded.pin.scope_status) {
+        await admin.from("project_activity").insert({
+          project_id: ctx.project.id,
+          actor_name: ctx.actor.name,
+          action_type: "pin_scope_changed",
+          metadata: { pinNumber: updated.pin_number, scopeStatus: updates.scope_status },
+        });
+      }
       await broadcastReviewEvent(ctx.project.share_token, "pin_updated", { pin: fullPin });
     }
 

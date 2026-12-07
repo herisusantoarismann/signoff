@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
 import { assertCanApproveVersion, buildApprovalStatement } from "@/lib/future/revision-policy";
+import { normalizeLocale } from "@/lib/i18n";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import type { DesignVersionRecord } from "@/lib/domain/types";
@@ -48,6 +49,7 @@ export async function POST(
     const statement = buildApprovalStatement({
       versionLabel: targetVersion.label,
       actorName: ctx.actor.name,
+      locale: normalizeLocale(ctx.project.locale),
     });
 
     const { data: updated, error } = await admin

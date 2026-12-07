@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { normalizeContractConfig, sanitizeContractConfig } from "@/lib/future/contract-quota";
+import { normalizeLocale } from "@/lib/i18n";
 import { getAuthenticatedOwner } from "@/lib/security/actor";
 import { handleApiError } from "@/lib/supabase/http";
 import {
@@ -19,7 +21,7 @@ export async function GET() {
     const { data: projects, error } = await admin
       .from("projects")
       .select(
-        "id, owner_id, title, client_name, share_token, passcode_hash, review_due_at, owner_last_viewed_at, archived_at, created_at"
+        "id, owner_id, title, client_name, share_token, passcode_hash, contract_config, final_approver_name, locale, review_due_at, owner_last_viewed_at, archived_at, created_at"
       )
       .eq("owner_id", owner.id)
       .order("created_at", { ascending: false });
@@ -34,7 +36,7 @@ export async function GET() {
     const [versionsRes, pinsRes, commentsRes, actRes] = await Promise.all([
       admin
         .from("design_versions")
-        .select("id, project_id, version_number, label, status, created_at")
+        .select("id, project_id, version_number, round_number, label, status, created_at")
         .in("project_id", projectIds)
         .order("version_number", { ascending: false }),
       admin
@@ -86,6 +88,10 @@ export async function GET() {
         review_due_at: p.review_due_at,
         owner_last_viewed_at: p.owner_last_viewed_at,
         archived_at: p.archived_at,
+        contract_config: normalizeContractConfig(p.contract_config),
+        final_approver_name:
+          (p as { final_approver_name?: string | null }).final_approver_name ?? null,
+        locale: normalizeLocale((p as { locale?: unknown }).locale),
         created_at: p.created_at,
         latest_version: latestVersion,
         open_pin_count: openPinCount,
@@ -125,6 +131,16 @@ export async function POST(req: NextRequest) {
       typeof body.review_due_at === "string" && body.review_due_at.trim()
         ? body.review_due_at.trim()
         : null;
+    const contractConfig =
+      body.contract_config !== undefined ? sanitizeContractConfig(body.contract_config) : null;
+    const finalApproverName =
+      typeof body.final_approver_name === "string" && body.final_approver_name.trim()
+        ? body.final_approver_name.trim().slice(0, 80)
+        : null;
+    if (body.locale !== undefined && body.locale !== "id" && body.locale !== "en") {
+      return NextResponse.json({ error: "Bahasa proyek harus 'id' atau 'en'." }, { status: 400 });
+    }
+    const locale = normalizeLocale(body.locale);
 
     if (title.length < 1 || title.length > 120) {
       return NextResponse.json(
@@ -164,10 +180,15 @@ export async function POST(req: NextRequest) {
         client_name: clientName,
         share_token: generateShareToken(),
         passcode_hash: passcodeHash,
+        contract_config: contractConfig,
+        final_approver_name: finalApproverName,
+        locale,
         review_due_at: reviewDueAt,
         owner_last_viewed_at: new Date().toISOString(),
       })
-      .select("id, title, client_name, share_token, review_due_at, archived_at, created_at")
+      .select(
+        "id, title, client_name, share_token, contract_config, final_approver_name, locale, review_due_at, archived_at, created_at"
+      )
       .single();
 
     if (error) throw error;
