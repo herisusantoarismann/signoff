@@ -166,4 +166,69 @@ describe("revision & approval policy guard (full matrix)", () => {
       buildOwnerRecordedStatement({ ownerName: "Raka", clientName: "Budi", source: "other" })
     ).toContain("via Lainnya.");
   });
+
+  it("enforces revision round quota on client pin creation while allowing owner pins and existing thread mutations", () => {
+    const project = {
+      archived_at: null,
+      contract_config: {
+        contractAmountIdr: 15_000_000,
+        includedRevisionRounds: 3,
+        extraRoundPriceIdr: 1_500_000,
+      },
+    };
+
+    // v1 (round 0) and v3 (round 2) are within 3 included revision rounds -> client allowed
+    for (const round_number of [0, 1, 2]) {
+      expect(() =>
+        assertCanCreatePin({
+          project,
+          version: { status: "in_review", label: `v${round_number + 1}`, round_number },
+          actorRole: "client",
+        })
+      ).not.toThrow();
+    }
+
+    // v4 (round 3 >= 3) and v5 (round 4 >= 3) -> client blocked with 409 REVISION_QUOTA_EXCEEDED
+    for (const round_number of [3, 4]) {
+      try {
+        assertCanCreatePin({
+          project,
+          version: { status: "in_review", label: `v${round_number + 1}`, round_number },
+          actorRole: "client",
+        });
+        expect.fail("Should have thrown REVISION_QUOTA_EXCEEDED");
+      } catch (err) {
+        expect(err).toBeInstanceOf(PolicyError);
+        expect((err as PolicyError).status).toBe(409);
+        expect((err as PolicyError).code).toBe("REVISION_QUOTA_EXCEEDED");
+        expect((err as PolicyError).message).toContain("0 / 3");
+        expect((err as PolicyError).message).toContain("Rp 1.500.000/ronde");
+      }
+    }
+
+    // Zero included rounds boundary -> even v1 (round 0) blocks client new pins
+    expect(() =>
+      assertCanCreatePin({
+        project: { archived_at: null, contract_config: { includedRevisionRounds: 0 } },
+        version: { status: "in_review", label: "v1", round_number: 0 },
+        actorRole: "client",
+      })
+    ).toThrowError(/0 \/ 0/);
+
+    // Owner can still place internal/clarification pins, and client can still reply on existing pins
+    expect(() =>
+      assertCanCreatePin({
+        project,
+        version: { status: "in_review", label: "v4", round_number: 3 },
+        actorRole: "owner",
+      })
+    ).not.toThrow();
+    expect(() =>
+      assertCanMutateReview({
+        project,
+        version: { status: "in_review", label: "v4", round_number: 3 },
+        actorRole: "client",
+      })
+    ).not.toThrow();
+  });
 });

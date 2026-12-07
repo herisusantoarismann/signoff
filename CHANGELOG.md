@@ -5,6 +5,26 @@ Format mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1.0.0/) dan
 
 ---
 
+## [1.1.0] — 2026-12-07
+
+Phase 2 release (**Revision Control, Paid Change Orders, Proof of Completion & Bilingual Experience**), adding contractual scope guardrails, team collaboration tools, studio insights, smart bilingual localization, bilingual SEO, and unified English developer docs.
+
+### Added
+
+- **Contract Revision Quota Guard (Phase 2.1):** Per-project contract scope (`contractValueIdr`, `includedRevisionRounds`) configured via [`ContractConfigFields`](src/components/molecules/ContractConfigFields.tsx), displayed cleanly in [`ContractQuotaBadge`](src/components/atoms/ContractQuotaBadge.tsx), and enforced atomically in [`contract-quota.ts`](src/lib/future/contract-quota.ts) and [`revision-policy.ts`](src/lib/future/revision-policy.ts) (`409 REVISION_QUOTA_EXCEEDED`).
+- **Paid Change Orders & Scope Control (Phase 2.2):** Schema [`003_change_orders.sql`](supabase/migrations/003_change_orders.sql), [`ScopeBadge`](src/components/atoms/ScopeBadge.tsx), [`ChangeOrderModal`](src/components/molecules/ChangeOrderModal.tsx), [`ChangeOrderBanner`](src/components/molecules/ChangeOrderBanner.tsx), and atomic endpoints [`POST /api/projects/[id]/change-orders`](src/app/api/projects/%5Bid%5D/change-orders/route.ts) and [`POST /api/review/[token]/change-orders/[changeOrderId]/respond`](src/app/api/review/%5Btoken%5D/change-orders/%5BchangeOrderId%5D/respond/route.ts).
+- **Collaboration & Final Approver Lock (Phase 2.3):** Schema [`004_phase2_collab_fix_and_locale.sql`](supabase/migrations/004_phase2_collab_fix_and_locale.sql), drag-and-filter [`KanbanBoard`](src/components/organisms/KanbanBoard.tsx) view toggle, `+1` [`UpvoteButton`](src/components/atoms/UpvoteButton.tsx) ([`vote`](src/app/api/review/%5Btoken%5D/pins/%5BpinId%5D/vote/route.ts)), and `final_approver_name` enforcement on version sign-off (`403 DESIGNATED_APPROVER_ONLY`).
+- **Proof of Completion & Pixel Visual Diff (Phase 2.4 & 2.6):** Printable PDF **Sign-Off Certificate & Revision Report** modal ([`SignOffCertificateModal`](src/components/molecules/SignOffCertificateModal.tsx)), client Fix Confirmation on resolved ghost pins (`Sudah OK` / `Belum` via [`verify-fix`](src/app/api/review/%5Btoken%5D/pins/%5BpinId%5D/verify-fix/route.ts)), and pixel diff engine ([`image-diff.ts`](src/lib/canvas/image-diff.ts)) integrated into [`BeforeAfterSlider`](src/components/organisms/BeforeAfterSlider.tsx).
+- **Studio Business & Revision Analytics (Phase 2.5):** Protected [`/analytics`](src/app/analytics/page.tsx) dashboard backed by [`GET /api/analytics`](src/app/api/analytics/route.ts) and Postgres view `owner_project_analytics` (`v1 -> ACC` turnaround time, average rounds, out-of-scope ratio, category breakdown, and contract + addendum totals).
+- **Bilingual ID/EN UX, Smart Detection & Auth Emails (Phase 2.7):** Dictionaries & error localization (`src/lib/i18n/`), [`LocaleProvider`](src/components/providers/LocaleProvider.tsx) (`localStorage` + `signoff_locale` cookie + cross-tab sync), Edge Geo-IP + `Accept-Language` middleware ([`src/middleware.ts`](src/middleware.ts)) preserving static `○` shells, timezone + browser fallback, per-project `locale` selector, and bilingual Supabase Auth HTML email templates ([`supabase/templates/`](supabase/templates/README.md)) with clean English subjects.
+- **Bilingual SEO & Localized Review Previews:** `hreflang` alternates (`id`, `en`, `x-default`), bilingual JSON-LD (`inLanguage: ["id", "en"]`, `IDR`/`USD` offers), and bilingual `sitemap.xml` in [`src/lib/seo/site.ts`](src/lib/seo/site.ts), plus `project.locale`-aware WhatsApp/OG metadata and `1200×630` PNG cards in [`src/app/r/[token]/opengraph-image.tsx`](src/app/r/%5Btoken%5D/opengraph-image.tsx).
+
+### Changed & Fixed
+
+- **Documentation:** Translated root README, contribution guidelines, coding rules, testing guide, PR template, and ADRs (`0001`–`0009`) to unified English while documenting all Phase 2 & i18n/SEO systems.
+- **Timer Cleanup:** Fixed unmount cleanup for toast auto-dismissal timers in [`ToastProvider.tsx`](src/components/providers/ToastProvider.tsx).
+- **Test Coverage:** Expanded suite cleanly from `551` to `619` passing tests across `40` Vitest files.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis perdana **SignOff MVP** (_Visual Review & Revision Control Built for Clean Client Sign-Off_).
@@ -20,4 +40,5 @@ Rilis perdana **SignOff MVP** (_Visual Review & Revision Control Built for Clean
 - **SEO, Performa, Observabilitas & Dokumentasi:** Centralized SEO [`src/lib/seo/`](src/lib/seo/index.ts) (`sitemap.ts`, `robots.ts`, `manifest.ts`, `opengraph-image.tsx`), code-splitting dialog berat via `next/dynamic`, instrumentation hook [`src/instrumentation.ts`](src/instrumentation.ts), template email Bahasa Indonesia [`supabase/templates/`](supabase/templates/README.md), serta [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/CODING_RULES.md](docs/CODING_RULES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), dan [ADR 0001–0009](docs/adr/README.md).
 - **Kualitas & Pengujian Otomatis:** Pipeline CI GitHub Actions + Husky (`lint-staged`, Commitlint ringan), unit & integration tests Vitest (`551/551` tests), dan E2E Playwright (`e2e/`).
 
+[1.1.0]: https://github.com/herisusantoarismann/signoff/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/herisusantoarismann/signoff/releases/tag/v1.0.0

@@ -7,15 +7,19 @@ export const SITE_TITLE_TEMPLATE = "%s — SignOff";
 export const SITE_DESCRIPTION =
   "Kirim satu link review ke klien lewat WhatsApp. Klien menandai titik revisi langsung di desain tanpa daftar akun, bandingkan v1 vs v2, dan kunci ACC final.";
 export const SITE_LOCALE = "id_ID";
+export const SITE_ALTERNATE_LOCALE = "en_US";
 export const SITE_KEYWORDS = [
   "SignOff",
   "review desain",
   "client sign-off",
+  "visual design review",
+  "design approval tool",
   "feedback desain visual",
   "pin revisi desain",
   "before after desain",
   "persetujuan desain klien",
   "freelancer desain Indonesia",
+  "design proofing without login",
 ];
 
 export const APP_BUILD_DATE = new Date("2026-11-30T00:00:00.000Z");
@@ -60,11 +64,19 @@ export function buildPublicPageMetadata({
   indexable = true,
 }: PublicPageMetadataInput): Metadata {
   const canonical = canonicalUrl(path);
+  const enAlternate = canonical.includes("?") ? `${canonical}&lang=en` : `${canonical}?lang=en`;
   return {
     title,
     description,
     keywords,
-    alternates: { canonical },
+    alternates: {
+      canonical,
+      languages: {
+        id: canonical,
+        en: enAlternate,
+        "x-default": canonical,
+      },
+    },
     robots: indexable
       ? {
           index: true,
@@ -82,6 +94,7 @@ export function buildPublicPageMetadata({
       description,
       url: canonical,
       locale: SITE_LOCALE,
+      alternateLocale: [SITE_ALTERNATE_LOCALE],
       type: "website",
       siteName: SITE_NAME,
     },
@@ -102,26 +115,26 @@ export function buildNoIndexMetadata(title: string, description?: string): Metad
 }
 
 export function buildSitemapEntries(): MetadataRoute.Sitemap {
-  return [
-    {
-      url: canonicalUrl("/"),
-      lastModified: APP_BUILD_DATE,
-      changeFrequency: "weekly",
-      priority: 1,
-    },
-    {
-      url: canonicalUrl("/demo"),
-      lastModified: APP_BUILD_DATE,
-      changeFrequency: "weekly",
-      priority: 0.8,
-    },
-    {
-      url: canonicalUrl("/privasi"),
-      lastModified: APP_BUILD_DATE,
-      changeFrequency: "yearly",
-      priority: 0.3,
-    },
+  const routes: { path: string; changeFrequency: "weekly" | "yearly"; priority: number }[] = [
+    { path: "/", changeFrequency: "weekly", priority: 1 },
+    { path: "/demo", changeFrequency: "weekly", priority: 0.8 },
+    { path: "/privasi", changeFrequency: "yearly", priority: 0.3 },
   ];
+  return routes.map(({ path, changeFrequency, priority }) => {
+    const url = canonicalUrl(path);
+    return {
+      url,
+      lastModified: APP_BUILD_DATE,
+      changeFrequency,
+      priority,
+      alternates: {
+        languages: {
+          id: url,
+          en: `${url}?lang=en`,
+        },
+      },
+    };
+  });
 }
 
 export function buildRobotsRules(): MetadataRoute.Robots {
@@ -152,33 +165,42 @@ export function buildLandingJsonLd() {
         "@id": `${homeUrl}#website`,
         url: homeUrl,
         name: SITE_NAME,
+        alternateName: SITE_TAGLINE,
         description: SITE_DESCRIPTION,
-        inLanguage: "id",
+        inLanguage: ["id", "en"],
       },
       {
         "@type": "SoftwareApplication",
         "@id": `${homeUrl}#app`,
         name: SITE_NAME,
+        alternateName: SITE_TAGLINE,
         url: homeUrl,
         applicationCategory: "DesignApplication",
         operatingSystem: "Web",
-        inLanguage: "id",
+        inLanguage: ["id", "en"],
         description: SITE_DESCRIPTION,
         featureList: [
-          "Pin feedback langsung di atas desain tanpa login klien",
-          "Pembandingan versi v1 vs v2 dengan slider before-after",
-          "Persetujuan ACC klien tercatat dan mengunci versi final",
-          "Ringkasan revisi dan bukti ACC siap tempel ke WhatsApp",
+          "Pin feedback langsung di atas desain tanpa login klien / Zero-login client pin annotations",
+          "Pembandingan versi v1 vs v2 dengan slider before-after / Visual version diff & before-after slider",
+          "Persetujuan ACC klien tercatat dan mengunci versi final / Auditable client sign-off & version lock",
+          "Revision quota, paid Change Orders & PDF Sign-Off Certificate",
         ],
-        offers: {
-          "@type": "Offer",
-          price: "0",
-          priceCurrency: "IDR",
-        },
+        offers: [
+          {
+            "@type": "Offer",
+            price: "0",
+            priceCurrency: "IDR",
+          },
+          {
+            "@type": "Offer",
+            price: "0",
+            priceCurrency: "USD",
+          },
+        ],
         potentialAction: {
           "@type": "ViewAction",
           target: demoUrl,
-          name: "Coba Demo Interaktif SignOff",
+          name: "Try Interactive SignOff Demo / Coba Demo Interaktif SignOff",
         },
       },
     ],

@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
-import { assertCanCreatePin } from "@/lib/future/revision-policy";
+import { PolicyError, assertCanCreatePin } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import type { DesignVersionRecord, PinCommentRecord } from "@/lib/domain/types";
@@ -46,6 +46,7 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ token
     // An archived project still blocks everything (assertCanCreatePin throws).
     const sendable: typeof drafts = [];
     const skippedByVersion: Record<string, number> = {};
+    let quotaError: PolicyError | null = null;
     for (const d of drafts) {
       const v = versionMap.get(versionIdOf(d));
       if (!v) continue;
@@ -54,11 +55,17 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ token
         sendable.push(d);
       } catch (err) {
         if (ctx.project.archived_at) throw err;
+        if (err instanceof PolicyError && err.code === "REVISION_QUOTA_EXCEEDED") {
+          quotaError = err;
+        }
         skippedByVersion[v.label] = (skippedByVersion[v.label] ?? 0) + 1;
       }
     }
 
     if (sendable.length === 0) {
+      if (quotaError && Object.keys(skippedByVersion).length > 0) {
+        throw quotaError;
+      }
       return NextResponse.json({ submittedCount: 0, byVersion: {}, skippedByVersion });
     }
 

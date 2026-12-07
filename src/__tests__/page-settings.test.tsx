@@ -111,7 +111,10 @@ describe("settings page", () => {
     expect(screen.getByRole("button", { name: "Ganti email" })).toBeDisabled();
     fireEvent.change(field, { target: { value: " baru@studio.test " } });
     await submitOf("Ganti email");
-    expect(h.auth.updateUser).toHaveBeenCalledWith({ email: "baru@studio.test" });
+    expect(h.auth.updateUser).toHaveBeenCalledWith({
+      email: "baru@studio.test",
+      data: { locale: "id" },
+    });
     expect(await screen.findByText("Menunggu konfirmasi di baru@studio.test")).toBeInTheDocument();
 
     h.auth.updateUser.mockResolvedValueOnce({ error: { message: "Email sudah dipakai" } });

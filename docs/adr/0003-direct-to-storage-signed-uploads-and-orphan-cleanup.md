@@ -4,20 +4,20 @@
 
 ## Context
 
-Desainer sering mengunggah mockup beresolusi tinggi (hingga 10 MB per frame dan hingga 30 frame dalam satu versi). Mengirim file biner langsung lewat Next.js API Route di Vercel Free Tier akan gagal menabrak batas ukuran request body serverless function (~4.5 MB). Selain itu, dengan `002_owner_read_only_rls.sql` yang melarang owner menulis langsung ke `storage.objects`, browser tetap perlu izin terbatas untuk mengunggah hanya ke path versi yang sah.
+Designers regularly upload high-resolution design mockups (up to 10 MB per frame and up to 30 frames per version). Proxying binary image uploads through Next.js API Routes on the Vercel Free Tier hits the ~4.5 MB serverless request body limit. Moreover, because `002_owner_read_only_rls.sql` blocks direct owner writes to `storage.objects`, browsers still need tightly scoped permission to upload frames solely to authorized version paths.
 
 ## Decision
 
-1. **Alur Upload 2-Tahap (`src/lib/upload/upload-client.ts`):**
-   - **Langkah 1 (`POST /api/projects/[id]/versions/upload-urls`):** Server memvalidasi kepemilikan, status arsip, serta rencana metadata file (`<= 30` file, MIME `image/png | image/jpeg | image/webp`, `<= 10 MB`), menghasilkan `versionId` UUID dan `frameId` UUID, lalu menerbitkan signed upload URL ke path tetap `projects/{projectId}/versions/{versionId}/{frameId}.{ext}`. Belum ada baris database yang ditulis.
-   - **Browser Direct Upload:** Browser mengunggah file langsung ke Supabase Storage via `uploadToSignedUrl` (melewati batas payload Vercel 4.5 MB).
-   - **Langkah 2 (`POST /api/projects/[id]/versions`):** Setelah seluruh file terunggah, server memeriksa eksistensi & ukuran tiap objek, mengunduh 16 byte pertama tiap objek untuk memverifikasi _magic bytes_ asli PNG/JPEG/WebP (`sniffImageMime` di `src/lib/upload/design-upload.ts`) — bukan sekadar ekstensi nama file — lalu mencatat baris `design_versions` + `design_frames` (dengan rollback Storage & DB jika ada kegagalan atau `frameId` duplikat).
-2. **Pembersihan Upload Yatim (`src/lib/upload/orphan-cleanup.ts` & `vercel.json`):**
-   - Jika desainer menutup tab di tengah upload atau Langkah 2 gagal sebagian, file tersisa di Storage tanpa baris `design_versions`.
-   - Vercel Cron (`0 19 * * *` di `vercel.json`) memanggil `GET /api/cron/cleanup-uploads` dengan header `Authorization: Bearer $CRON_SECRET` (`crypto.timingSafeEqual`, status `503` bila `CRON_SECRET` kosong). Job menghapus file di folder versi tanpa baris `design_versions` yang usianya `>= 24 jam` dalam batch 500 objek.
+1. **2-Step Direct Upload Flow (`src/lib/upload/upload-client.ts`):**
+   - **Step 1 (`POST /api/projects/[id]/versions/upload-urls`):** Server verifies ownership, non-archived status, and declared file metadata (`<= 30` files, MIME `image/png | image/jpeg | image/webp`, `<= 10 MB`), generates `versionId` and per-frame `frameId` UUIDs, and issues signed Storage upload URLs scoped to `projects/{projectId}/versions/{versionId}/{frameId}.{ext}`. No DB rows are written yet.
+   - **Direct Browser Upload:** The browser uploads images straight to Supabase Storage via `uploadToSignedUrl` (bypassing Vercel's 4.5 MB function payload ceiling).
+   - **Step 2 (`POST /api/projects/[id]/versions`):** Once uploads complete, the server verifies object existence and byte size, inspects the first 16 bytes of each object to verify real PNG/JPEG/WebP _magic bytes_ (`sniffImageMime` in `src/lib/upload/design-upload.ts`) rather than trusting filename extensions, and atomically inserts `design_versions` + `design_frames` (rolling back uploaded objects and DB rows if anything fails or if duplicate `frameId`s are submitted).
+2. **Orphan Upload Cleanup (`src/lib/upload/orphan-cleanup.ts` & `vercel.json`):**
+   - If a designer closes the tab mid-upload or Step 2 aborts partially, files can remain in Storage without a matching `design_versions` row.
+   - A daily Vercel Cron (`0 19 * * *` in `vercel.json`) calls `GET /api/cron/cleanup-uploads` authenticated with `Authorization: Bearer $CRON_SECRET` (`crypto.timingSafeEqual`, returning `503` if unset) to purge unreferenced version folders aged `>= 24 hours` in batches of 500 objects.
 
 ## Consequences
 
-- **Positif:** Mendukung gambar 10 MB x 30 frame pada Vercel Free Tier tanpa menyentuh limit body 4.5 MB, tetap menjaga `storage.objects` tertutup dari upload sembarangan dan menolak file berbahaya (mis. HTML/SVG disamarkan sebagai `.png`).
-- **Positif:** Kuota Storage 1 GB Supabase Free Tier terlindungi dari file yatim.
-- **Konsekuensi operasional:** `CRON_SECRET` wajib terpasang di Vercel Environment Variables agar endpoint cleanup aktif dan tidak mengembalikan `503`.
+- **Positive:** Supports 10 MB x 30 frames on Vercel Free Tier without hitting body-size limits, keeps `storage.objects` locked down, and blocks disguised payloads (e.g. HTML/SVG renamed as `.png`).
+- **Positive:** Protects Supabase Free Tier's 1 GB Storage quota from orphaned partial uploads.
+- **Operational note:** `CRON_SECRET` must be set in Vercel Environment Variables so the cleanup job runs instead of returning `503`.

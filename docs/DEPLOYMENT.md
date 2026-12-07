@@ -32,7 +32,7 @@ _Authentication → Emails → SMTP Settings_
 
 _Authentication → Email Templates_
 
-- [ ] Paste the four Indonesian templates from `supabase/templates/` (subjects are listed in its README).
+- [ ] Paste the four bilingual templates (`EN` / `ID` body, clean English subjects) from `supabase/templates/` (subjects are listed in its README).
 
 ## 3. Vercel project
 
@@ -68,7 +68,7 @@ Generate a random secret in PowerShell:
 
 Use two browsers (or one normal + one private window): **A = designer**, **B = client**.
 
-1. [ ] A: open `/login` → _Daftar_ → confirmation email arrives (in Indonesian) → link opens the app signed in.
+1. [ ] A: open `/login` → _Daftar_ → confirmation email arrives (matching the active UI language) → link opens the app signed in.
 2. [ ] A: _Proyek baru_ with a 4-digit passcode → upload a version with 2 images, one of them > 5 MB (proves the direct-to-Storage upload; the old path failed above ~4.5 MB on Vercel).
 3. [ ] A: _Bagikan_ → copy the review link.
 4. [ ] B: open the link → wrong passcode shows "Sisa percobaan" → correct passcode + name → review room.

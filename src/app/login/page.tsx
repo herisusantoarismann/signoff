@@ -8,9 +8,12 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { hasSupabaseAuthCookie } from "@/lib/supabase/auth-cookie";
 import { sanitizeNextPath } from "@/lib/security/redirect";
 import { InlineError } from "@/components/atoms/InlineError";
+import { HeaderLocaleToggle } from "@/components/atoms/HeaderLocaleToggle";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 function LoginFormInner() {
   const router = useRouter();
+  const { locale } = useLocale();
   const searchParams = useSearchParams();
   const safeNextPath = sanitizeNextPath(searchParams.get("next"));
   const authErrorParam = searchParams.get("error");
@@ -75,7 +78,10 @@ function LoginFormInner() {
         const { error: signErr } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            data: { locale },
+          },
         });
         if (signErr) {
           setError(
@@ -123,6 +129,7 @@ function LoginFormInner() {
         email: trimmedEmail,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}`,
+          data: { locale },
         },
       });
       if (otpErr) {
@@ -381,6 +388,7 @@ export default function LoginPage() {
         <Link href="/">
           <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-6 w-auto" />
         </Link>
+        <HeaderLocaleToggle />
       </header>
       <main className="flex flex-1 items-center justify-center p-4">
         <Suspense

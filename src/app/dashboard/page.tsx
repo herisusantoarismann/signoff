@@ -6,17 +6,20 @@ import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Plus, Search, Trash2 } from "lucide-react";
 import { OwnerHeader } from "@/components/organisms/OwnerHeader";
 import { StatusBadge } from "@/components/atoms/StatusBadge";
+import { ContractQuotaBadge } from "@/components/atoms/ContractQuotaBadge";
 import { InlineError } from "@/components/atoms/InlineError";
 import { CreateProjectModal } from "@/components/molecules/CreateProjectModal";
 import { DeleteProjectDialog } from "@/components/molecules/DeleteProjectDialog";
 import { useToast } from "@/components/providers/ToastProvider";
+import { computeRevisionQuota } from "@/lib/future/contract-quota";
 import { formatRelativeTime, getDeadlineState } from "@/lib/utils/dates";
-import type { VersionStatus } from "@/lib/domain/types";
+import type { ContractConfig, VersionStatus } from "@/lib/domain/types";
 
 interface DashboardProject {
   id: string;
   title: string;
   client_name: string | null;
+  contract_config?: ContractConfig | null;
   review_due_at: string | null;
   archived_at: string | null;
   open_pin_count: number;
@@ -25,6 +28,8 @@ interface DashboardProject {
   latest_version: {
     label: string;
     status: VersionStatus;
+    version_number?: number;
+    round_number?: number;
   } | null;
 }
 
@@ -347,6 +352,17 @@ export default function DashboardPage() {
               const dueState = getDeadlineState(p.review_due_at);
               const badgeCount = p.new_feedback_count > 99 ? "99+" : p.new_feedback_count;
               const isApproved = p.latest_version?.status === "approved";
+              const quotaSummary = computeRevisionQuota(
+                p.contract_config,
+                p.latest_version
+                  ? [
+                      {
+                        version_number: p.latest_version.version_number ?? 1,
+                        round_number: p.latest_version.round_number ?? 0,
+                      },
+                    ]
+                  : []
+              );
 
               return (
                 <div
@@ -390,6 +406,11 @@ export default function DashboardPage() {
                       )}
                       <span>Aktif {formatRelativeTime(p.last_activity_at)}</span>
                     </div>
+                    {quotaSummary.configured && (
+                      <div className="mt-2">
+                        <ContractQuotaBadge summary={quotaSummary} variant="light" />
+                      </div>
+                    )}
                   </div>
 
                   <div

@@ -9,18 +9,27 @@ export type PinCategory = "copy" | "layout" | "visual" | "bug" | "general";
 export type PinStatus = "open" | "in_progress" | "resolved";
 export type PinScopeStatus = "in_scope" | "out_of_scope";
 export type PinVisibility = "public" | "internal_team";
+export type ChangeOrderKind = "extra_round" | "out_of_scope_pin";
+export type ChangeOrderStatus = "proposed" | "accepted" | "declined";
+export type ProjectLocale = "id" | "en";
 
 export type ActivityActionType =
   | "version_uploaded"
   | "pin_created"
   | "feedback_submitted"
   | "pin_status_changed"
+  | "pin_scope_changed"
   | "pin_resolved"
+  | "fix_confirmed"
+  | "fix_rejected"
   | "pin_deleted"
   | "comment_added"
   | "comment_deleted"
   | "changes_requested"
   | "version_approved"
+  | "change_order_proposed"
+  | "change_order_accepted"
+  | "change_order_declined"
   | "share_token_rotated"
   | "project_archived"
   | "project_unarchived";
@@ -40,6 +49,8 @@ export interface ProjectRecord {
   passcode_hash?: string | null;
   has_passcode?: boolean;
   contract_config?: ContractConfig | null;
+  final_approver_name?: string | null;
+  locale?: ProjectLocale;
   review_due_at: string | null;
   owner_last_viewed_at: string | null;
   archived_at: string | null;
@@ -116,8 +127,28 @@ export interface PinRecord {
   author_role: ActorRole;
   author_session_id: string | null;
   submitted_at: string | null;
+  client_verified_at?: string | null;
+  client_verified_by_name?: string | null;
+  vote_count?: number;
+  viewer_has_voted?: boolean;
   created_at: string;
   comments: PinCommentRecord[];
+}
+
+export interface ChangeOrderRecord {
+  id: string;
+  project_id: string;
+  pin_id: string | null;
+  kind: ChangeOrderKind;
+  title: string;
+  amount_idr: number;
+  extra_rounds: number;
+  status: ChangeOrderStatus;
+  proposed_by_name: string;
+  accepted_by_name: string | null;
+  accepted_at: string | null;
+  declined_at: string | null;
+  created_at: string;
 }
 
 export interface ProjectActivityRecord {
@@ -146,12 +177,16 @@ export interface ReviewBundle {
     review_due_at: string | null;
     archived_at: string | null;
     studio_name: string | null;
+    contract_config?: ContractConfig | null;
+    final_approver_name?: string | null;
+    locale?: ProjectLocale;
   };
   actor: ReviewActor;
   versions: DesignVersionRecord[];
   frames: DesignFrameRecord[];
   pins: PinRecord[];
   activities: ProjectActivityRecord[];
+  changeOrders?: ChangeOrderRecord[];
 }
 
 export const PIN_CATEGORY_LABELS: Record<PinCategory, string> = {
@@ -166,6 +201,11 @@ export const PIN_STATUS_LABELS: Record<PinStatus, string> = {
   open: "Open",
   in_progress: "Dikerjakan",
   resolved: "Selesai",
+};
+
+export const PIN_SCOPE_LABELS: Record<PinScopeStatus, string> = {
+  in_scope: "Dalam Scope",
+  out_of_scope: "Out of Scope",
 };
 
 export const APPROVAL_SOURCE_LABELS: Record<ApprovalSource, string> = {

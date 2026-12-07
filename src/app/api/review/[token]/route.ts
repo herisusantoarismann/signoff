@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { buildReviewBundle, getReviewActor } from "@/lib/security/actor";
 import { handleApiError } from "@/lib/supabase/http";
+import { normalizeLocale } from "@/lib/i18n";
 import type { ProjectRecord } from "@/lib/domain/types";
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ token: string }> }) {
@@ -37,6 +38,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ token:
           review_due_at: proj.review_due_at,
           archived_at: proj.archived_at,
           studio_name: profile?.studio_name ?? null,
+          locale: normalizeLocale(proj.locale),
         },
       });
     }

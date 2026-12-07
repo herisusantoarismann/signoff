@@ -5,23 +5,30 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
+import { LocaleToggle } from "@/components/atoms/LocaleToggle";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
 import {
   DEMO_CHANNEL_NAME,
   demoAddReply,
   demoApproveVersion,
+  demoChangePinScope,
   demoChangePinStatus,
   demoCreatePin,
   demoDeleteComment,
   demoDeletePin,
   demoEditComment,
+  demoProposeChangeOrder,
   demoRecordApproval,
   demoRenameFrame,
   demoReorderFrames,
+  demoRespondChangeOrder,
   demoSubmitDrafts,
   demoSwitchVersionStatus,
+  demoTogglePinVote,
   demoUploadVersion,
+  demoVerifyPinFix,
   loadDemoBundle,
   resetDemoBundle,
 } from "@/lib/demo/demo-store";
@@ -30,10 +37,12 @@ import type { PresenceMember } from "@/components/atoms/PresenceAvatars";
 import type {
   ApprovalSource,
   PinRecord,
+  PinScopeStatus,
   PinStatus,
   ReviewActor,
   ReviewBundle,
 } from "@/lib/domain/types";
+import type { ProposeChangeOrderInput } from "@/components/molecules/ChangeOrderModal";
 import { VersionUploadModal } from "@/components/molecules/VersionUploadModal";
 import { SharePanel } from "@/components/molecules/SharePanel";
 import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
@@ -42,6 +51,7 @@ import type { VersionUploadInput } from "@/lib/upload/upload-client";
 function DemoWorkspaceInner() {
   const searchParams = useSearchParams();
   const { showToast } = useToast();
+  const { locale, setLocale } = useLocale();
 
   const initialFrameId = searchParams.get("frame");
   const initialPinId = searchParams.get("pin");
@@ -215,6 +225,49 @@ function DemoWorkspaceInner() {
     runOwnerAction(() => demoReorderFrames(bundle, orderedFrameIds));
   }
 
+  async function handleChangePinScope(pinId: string, scopeStatus: PinScopeStatus) {
+    if (!bundle) return;
+    runOwnerAction(
+      () => demoChangePinScope(bundle, pinId, scopeStatus),
+      scopeStatus === "out_of_scope"
+        ? "Pin ditandai Out of Scope."
+        : "Pin dikembalikan ke dalam scope."
+    );
+  }
+
+  async function handleProposeChangeOrder(input: ProposeChangeOrderInput) {
+    if (!bundle) return;
+    runOwnerAction(() => demoProposeChangeOrder(bundle, input));
+  }
+
+  async function handleRespondChangeOrder(
+    changeOrderId: string,
+    decision: "accepted" | "declined"
+  ) {
+    if (!bundle) return;
+    runClientAction(
+      () => demoRespondChangeOrder(bundle, changeOrderId, decision),
+      "Gagal memproses biaya tambahan."
+    );
+  }
+
+  async function handleTogglePinVote(pinId: string) {
+    if (!bundle) return;
+    runClientAction(() => demoTogglePinVote(bundle, pinId), "Gagal memberi vote pin.");
+  }
+
+  async function handleVerifyPinFix(
+    pinId: string,
+    decision: "confirmed" | "rejected",
+    comment?: string
+  ) {
+    if (!bundle) return;
+    runClientAction(
+      () => demoVerifyPinFix(bundle, pinId, decision, comment),
+      "Gagal memverifikasi perbaikan."
+    );
+  }
+
   function handleResetDemo() {
     const fresh = resetDemoBundle(role);
     setBundle(fresh);
@@ -276,6 +329,7 @@ function DemoWorkspaceInner() {
         >
           Daftar untuk proyek asli
         </Link>
+        <LocaleToggle locale={locale} onChange={setLocale} variant="dark" />
       </div>
     </div>
   );
@@ -289,13 +343,18 @@ function DemoWorkspaceInner() {
   return (
     <>
       <ReviewWorkspace
-        bundle={bundle}
+        bundle={{ ...bundle, project: { ...bundle.project, locale } }}
         mode="demo"
         presenceMembers={presenceMembers}
         connectionState="connected"
         onCreatePin={handleCreatePin}
         onSubmitDrafts={role === "client" ? handleSubmitDrafts : undefined}
         onChangePinStatus={handleChangePinStatus}
+        onChangePinScope={isOwnerRole ? handleChangePinScope : undefined}
+        onTogglePinVote={handleTogglePinVote}
+        onVerifyPinFix={role === "client" ? handleVerifyPinFix : undefined}
+        onProposeChangeOrder={isOwnerRole ? handleProposeChangeOrder : undefined}
+        onRespondChangeOrder={role === "client" ? handleRespondChangeOrder : undefined}
         onDeletePin={handleDeletePin}
         onAddReply={handleAddReply}
         onEditComment={handleEditComment}

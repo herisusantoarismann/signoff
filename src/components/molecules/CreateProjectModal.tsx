@@ -3,6 +3,12 @@
 import React, { useState } from "react";
 import { Shuffle } from "lucide-react";
 import { InlineError } from "@/components/atoms/InlineError";
+import {
+  ContractConfigFields,
+  EMPTY_CONTRACT_DRAFT,
+  parseContractConfigDraft,
+  type ContractConfigDraft,
+} from "@/components/molecules/ContractConfigFields";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface CreateProjectModalProps {
@@ -17,6 +23,11 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
   const [usePasscode, setUsePasscode] = useState(false);
   const [passcode, setPasscode] = useState("4821");
   const [deadline, setDeadline] = useState("");
+  const [finalApproverName, setFinalApproverName] = useState("");
+  const [projectLocale, setProjectLocale] = useState<"id" | "en">("id");
+  const [contractDraft, setContractDraft] = useState<ContractConfigDraft>({
+    ...EMPTY_CONTRACT_DRAFT,
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,6 +49,11 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
       setError("Passcode harus tepat 4 digit angka.");
       return;
     }
+    const parsedContract = parseContractConfigDraft(contractDraft);
+    if (parsedContract.error) {
+      setError(parsedContract.error);
+      return;
+    }
 
     setBusy(true);
     try {
@@ -49,6 +65,9 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
           client_name: clientName.trim() || null,
           passcode: usePasscode ? passcode : "",
           review_due_at: deadline ? new Date(`${deadline}T23:59:00`).toISOString() : null,
+          ...(finalApproverName.trim() ? { final_approver_name: finalApproverName.trim() } : {}),
+          ...(projectLocale !== "id" ? { locale: projectLocale } : {}),
+          ...(parsedContract.value ? { contract_config: parsedContract.value } : {}),
         }),
       });
       const data = await res.json();
@@ -58,6 +77,10 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
       }
       setTitle("");
       setClientName("");
+      setDeadline("");
+      setFinalApproverName("");
+      setProjectLocale("id");
+      setContractDraft({ ...EMPTY_CONTRACT_DRAFT });
       onCreated(data.project.id);
     } catch {
       setError("Koneksi gagal. Data form tetap tersimpan, coba lagi.");
@@ -148,6 +171,38 @@ export function CreateProjectModal({ open, onCreated, onClose }: CreateProjectMo
               className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
             />
           </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="create-final-approver" className="block text-xs font-semibold">
+                PIC ACC Final (opsional)
+              </label>
+              <input
+                id="create-final-approver"
+                maxLength={80}
+                value={finalApproverName}
+                onChange={(e) => setFinalApproverName(e.target.value)}
+                placeholder="Misal: Direktur / PIC ACC"
+                className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="create-project-locale" className="block text-xs font-semibold">
+                Bahasa ruang review
+              </label>
+              <select
+                id="create-project-locale"
+                value={projectLocale}
+                onChange={(e) => setProjectLocale(e.target.value === "en" ? "en" : "id")}
+                className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] bg-white px-2.5 text-sm"
+              >
+                <option value="id">Bahasa Indonesia</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+          </div>
+
+          <ContractConfigFields value={contractDraft} onChange={setContractDraft} />
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

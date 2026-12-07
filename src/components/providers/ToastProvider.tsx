@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, X } from "lucide-react";
 
 export interface ToastItem {
@@ -25,6 +25,15 @@ export function useToast() {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -34,7 +43,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (toast: Omit<ToastItem, "id">) => {
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev.slice(-1), { ...toast, id }]);
-      setTimeout(() => dismiss(id), 3500);
+      const timer = setTimeout(() => {
+        timersRef.current.delete(timer);
+        dismiss(id);
+      }, 3500);
+      timersRef.current.add(timer);
     },
     [dismiss]
   );

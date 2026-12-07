@@ -2,13 +2,18 @@
 
 import React, { useState } from "react";
 import { ChevronDown, ChevronUp, Link2, RotateCcw, Send, Trash2 } from "lucide-react";
+import { ScopeBadge } from "@/components/atoms/ScopeBadge";
+import { UpvoteButton } from "@/components/atoms/UpvoteButton";
 import { formatRelativeTime } from "@/lib/utils/dates";
+import { formatIdr } from "@/lib/future/contract-quota";
 import {
   PIN_CATEGORY_LABELS,
   PIN_STATUS_LABELS,
   type ActorRole,
+  type ChangeOrderRecord,
   type PinCategory,
   type PinRecord,
+  type PinScopeStatus,
   type PinStatus,
   type ProjectActivityRecord,
 } from "@/lib/domain/types";
@@ -26,6 +31,10 @@ interface ThreadSidebarProps {
   onSelectPin: (pinId: string) => void;
   onCopyPinLink: (pin: PinRecord) => void;
   onChangePinStatus: (pinId: string, status: PinStatus) => Promise<void> | void;
+  onChangePinScope?: (pinId: string, scopeStatus: PinScopeStatus) => Promise<void> | void;
+  onTogglePinVote?: (pinId: string) => Promise<void> | void;
+  onOpenProposeChangeOrder?: (pin: PinRecord) => void;
+  changeOrders?: ChangeOrderRecord[];
   onDeletePin: (pinId: string) => Promise<void> | void;
   onAddReply: (pinId: string, body: string) => Promise<void> | void;
   onEditComment: (commentId: string, body: string) => Promise<void> | void;
@@ -63,6 +72,10 @@ export function ThreadSidebar({
   onSelectPin,
   onCopyPinLink,
   onChangePinStatus,
+  onChangePinScope,
+  onTogglePinVote,
+  onOpenProposeChangeOrder,
+  changeOrders = [],
   onDeletePin,
   onAddReply,
   onEditComment,
@@ -292,19 +305,38 @@ export function ThreadSidebar({
                           <span className="rounded border border-[#DFDFD8] bg-[#F3F3EF] px-1.5 py-0.5 text-[11px] text-[#52524E]">
                             {PIN_CATEGORY_LABELS[pin.category]}
                           </span>
+                          <ScopeBadge scopeStatus={pin.scope_status} />
+                          {pin.client_verified_at && (
+                            <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                              ✓ Sudah OK
+                            </span>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCopyPinLink(pin);
-                          }}
-                          title="Copy link ke pin ini"
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-[#52524E] hover:bg-[#F3F3EF] hover:text-[#141414]"
-                        >
-                          <Link2 className="h-3 w-3" />
-                          Link
-                        </button>
+                        <div className="flex items-center gap-1">
+                          {!isDraft && onTogglePinVote && (
+                            <UpvoteButton
+                              count={pin.vote_count ?? 0}
+                              voted={Boolean(pin.viewer_has_voted)}
+                              disabled={locked}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onTogglePinVote(pin.id);
+                              }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCopyPinLink(pin);
+                            }}
+                            title="Copy link ke pin ini"
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-[#52524E] hover:bg-[#F3F3EF] hover:text-[#141414]"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            Link
+                          </button>
+                        </div>
                       </div>
 
                       <div className="space-y-2">
@@ -392,6 +424,21 @@ export function ThreadSidebar({
                         </p>
                       )}
 
+                      {(() => {
+                        const pinOrder = changeOrders.find((c) => c.pin_id === pin.id);
+                        if (!pinOrder) return null;
+                        return (
+                          <p className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
+                            {pinOrder.status === "proposed" &&
+                              `Menunggu ACC biaya tambahan (${formatIdr(pinOrder.amount_idr)})`}
+                            {pinOrder.status === "accepted" &&
+                              `Biaya tambahan disetujui (${formatIdr(pinOrder.amount_idr)})`}
+                            {pinOrder.status === "declined" &&
+                              `Pengajuan biaya tambahan ditolak (${formatIdr(pinOrder.amount_idr)})`}
+                          </p>
+                        );
+                      })()}
+
                       {isSel && (
                         <div
                           className="mt-2.5 border-t border-[#DFDFD8] pt-2.5"
@@ -449,6 +496,37 @@ export function ThreadSidebar({
                                 >
                                   <Trash2 className="h-3 w-3" /> Hapus Pin
                                 </button>
+                                {!isDraft && onChangePinScope && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChangePinScope(
+                                        pin.id,
+                                        pin.scope_status === "out_of_scope"
+                                          ? "in_scope"
+                                          : "out_of_scope"
+                                      )
+                                    }
+                                    className="min-h-[30px] rounded border border-amber-400 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                  >
+                                    {pin.scope_status === "out_of_scope"
+                                      ? "Kembalikan ke Scope"
+                                      : "Tandai Out of Scope"}
+                                  </button>
+                                )}
+                                {!isDraft &&
+                                  onOpenProposeChangeOrder &&
+                                  !changeOrders.some(
+                                    (c) => c.pin_id === pin.id && c.status === "proposed"
+                                  ) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProposeChangeOrder(pin)}
+                                      className="min-h-[30px] rounded border border-[#141414] bg-[#F3F3EF] px-2.5 text-[11px] font-semibold text-[#141414] hover:bg-white"
+                                    >
+                                      Ajukan Biaya Tambahan
+                                    </button>
+                                  )}
                               </>
                             )}
                             {actorRole === "client" &&

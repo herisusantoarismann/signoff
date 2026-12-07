@@ -346,6 +346,68 @@ describe("review room: joined", () => {
     );
   });
 
+  it("client can accept an extra-round Change Order to update contract badge and unlock quota", async () => {
+    localStorage.setItem("signoff_coach_seen", "1");
+    joinedBundle.project.contract_config = {
+      contractAmountIdr: 15_000_000,
+      includedRevisionRounds: 2,
+      extraRoundPriceIdr: 1_500_000,
+    };
+    joinedBundle.changeOrders = [
+      {
+        id: "22222222-2222-4222-8222-222222222222",
+        project_id: joinedBundle.project.id,
+        pin_id: null,
+        kind: "extra_round",
+        title: "Putaran tambahan v3",
+        amount_idr: 1_500_000,
+        extra_rounds: 1,
+        status: "proposed",
+        proposed_by_name: "Raka — Studio Senja",
+        accepted_by_name: null,
+        accepted_at: null,
+        declined_at: null,
+        created_at: "2026-12-07T00:00:00Z",
+      },
+    ];
+    routes["POST /api/review/tok-live/change-orders/22222222-2222-4222-8222-222222222222/respond"] =
+      () =>
+        json(200, {
+          changeOrder: {
+            ...joinedBundle.changeOrders![0],
+            status: "accepted",
+            accepted_by_name: "Budi — KopiKita",
+            accepted_at: "2026-12-07T01:00:00Z",
+          },
+          contract_config: {
+            contractAmountIdr: 16_500_000,
+            includedRevisionRounds: 3,
+            extraRoundPriceIdr: 1_500_000,
+          },
+        });
+
+    await renderPage();
+    expect(screen.getByTestId("contract-quota-badge")).toHaveTextContent(
+      "Kontrak: Rp 15.000.000 • Sisa Kuota Revisi: 0 / 2"
+    );
+    expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Setujui Biaya Tambahan" }))
+    );
+
+    expect(
+      sentBody(
+        "POST",
+        "/api/review/tok-live/change-orders/22222222-2222-4222-8222-222222222222/respond"
+      )
+    ).toEqual({ decision: "accepted" });
+    expect(screen.getByTestId("contract-quota-badge")).toHaveTextContent(
+      "Kontrak: Rp 16.500.000 • Sisa Kuota Revisi: 1 / 3"
+    );
+    expect(screen.getByRole("button", { name: "Pin" })).toBeInTheDocument();
+  });
+
   it("realtime: refetches on signals, announces a new version, drops to the gate when the session ends", async () => {
     localStorage.setItem("signoff_coach_seen", "1");
     await renderPage();

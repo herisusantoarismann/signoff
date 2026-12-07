@@ -4,20 +4,20 @@
 
 ## Context
 
-Setelah [ADR 0007](0007-static-landing-code-splitting-and-centralized-seo.md), hasil `next build` masih menunjukkan hampir semua halaman (`/privasi`, `/demo`, `/login`, `/dashboard`, `/settings`) berstatus **dynamic** (`ƒ`). Penyebabnya [src/app/not-found.tsx](../../src/app/not-found.tsx) membaca cookie di server untuk menentukan tombol "Buka Dashboard". Di Next.js 15, boundary 404 root menjadi bagian dari pohon setiap route, sehingga satu panggilan `cookies()` di sana membuat seluruh halaman dirender ulang per request dan tidak bisa di-cache CDN.
+Even after [ADR 0007](0007-static-landing-code-splitting-and-centralized-seo.md), `next build` originally marked `/privasi`, `/demo`, `/login`, `/dashboard`, and `/settings` as **dynamic** (`ƒ`). The culprit was [src/app/not-found.tsx](../../src/app/not-found.tsx) calling `cookies()` on the server to switch the "Go to Dashboard" CTA. In Next.js 15, the root 404 boundary wraps every route tree, forcing every route dynamic and bypassing CDN edge caching.
 
-Selain itu, SDK browser Supabase (`@supabase/ssr` + `@supabase/supabase-js`, ~70 kB) ikut di _First Load JS_ halaman owner dan link review klien, padahal hanya dibutuhkan untuk logout, update akun, upload, atau setelah halaman tampil (Realtime). Link review biasanya dibuka klien dari WhatsApp di HP dengan koneksi seluler.
+Similarly, eagerly importing the Supabase browser SDK (`@supabase/ssr` + `@supabase/supabase-js`, ~70 kB) bloated _First Load JS_ on both owner and guest review routes even though it is only needed for auth actions, uploads, or post-render Realtime subscriptions — critical since guest links open primarily on mobile over cellular links.
 
 ## Decision
 
-1. **Tidak ada API dinamis di boundary bersama.** `not-found.tsx` statis; status "sudah login" untuk UI diambil di browser oleh [NotFoundActions.tsx](../../src/components/molecules/NotFoundActions.tsx) lewat `hasSupabaseAuthCookie()` ([auth-cookie.ts](../../src/lib/supabase/auth-cookie.ts)), helper yang sama dengan `LandingAuthLink`. Ini hanya petunjuk tampilan; setiap request terproteksi tetap diverifikasi server.
-2. **SDK Supabase di browser selalu di-load lazy** lewat `loadBrowserSupabaseClient()` ([client-lazy.ts](../../src/lib/supabase/client-lazy.ts)), yang memakai `import()` dinamis:
-   - Login: SDK baru diunduh saat form dikirim, atau saat ada cookie sesi (untuk redirect user yang sudah login).
-   - Realtime ([use-review-realtime.ts](../../src/lib/supabase/use-review-realtime.ts)): subscribe setelah SDK termuat; kalau komponen sudah unmount sebelum itu, subscribe dibatalkan.
-   - Logout, settings, reset password, upload: SDK dimuat di dalam handler.
+1. **Zero Dynamic Server APIs in Shared Boundaries:** `not-found.tsx` and root `layout.tsx` remain 100% static without `cookies()` or `headers()`. UI auth indicators evaluate client-side in [NotFoundActions.tsx](../../src/components/molecules/NotFoundActions.tsx) via `hasSupabaseAuthCookie()` ([auth-cookie.ts](../../src/lib/supabase/auth-cookie.ts)), while Edge locale hints run cleanly in `src/middleware.ts` (`signoff_geo_locale` non-`HttpOnly` cookie) without making page shells dynamic. Protected endpoints always enforce full server verification.
+2. **Always Lazy-Load the Supabase Browser SDK** via `loadBrowserSupabaseClient()` ([client-lazy.ts](../../src/lib/supabase/client-lazy.ts)) using dynamic `import()`:
+   - Login: loaded only on form submission or when an auth session cookie exists.
+   - Realtime ([use-review-realtime.ts](../../src/lib/supabase/use-review-realtime.ts)): subscribes after lazy SDK import, aborting cleanly if already unmounted.
+   - Sign-out, settings, password reset, and uploads: loaded inside action handlers.
 
 ## Consequences
 
-- **Positif:** `/`, `/privasi`, `/demo`, `/login`, `/dashboard`, `/settings`, `/reset-password` kini statis (`○`). First Load JS turun ~70 kB di halaman owner dan review: `/r/[token]` 202 → 133 kB, `/projects/[id]` 203 → 134 kB, `/dashboard` 185 → 116 kB.
-- **Trade-off:** Realtime aktif beberapa ratus milidetik setelah halaman tampil. Ini aman karena data awal datang dari API dan setiap sinyal Realtime hanya memicu refetch ([ADR 0002](0002-signal-only-realtime-broadcast-and-refetch.md)).
-- **Aturan yang dijaga:** kode client tidak mengimpor `@/lib/supabase/client` secara langsung, dan Server Component bersama (`layout.tsx`, `not-found.tsx`) tidak memanggil `cookies()` / `headers()`. Cek kolom `First Load JS` dan simbol `○`/`ƒ` di output `npm run build` setiap kali menambah halaman.
+- **Positive:** `/`, `/privasi`, `/demo`, `/login`, `/dashboard`, `/analytics`, `/settings`, and `/reset-password` remain static (`○`), cutting ~70 kB from initial JS loads across key routes.
+- **Trade-off:** Realtime attaches a few hundred milliseconds after initial paint, which is safe because initial state is fetched authoritatively via API and Broadcast serves purely as a refetch signal ([ADR 0002](0002-signal-only-realtime-broadcast-and-refetch.md)).
+- **Guardrail:** Client code must never statically import `@/lib/supabase/client`, and shared Server Components (`layout.tsx`, `not-found.tsx`) must never call `cookies()`/`headers()`. Inspect `First Load JS` and `○`/`ƒ` markers in `npm run build` whenever adding routes.

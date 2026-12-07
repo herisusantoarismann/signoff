@@ -124,6 +124,26 @@ describe("CreateProjectModal", () => {
     esc();
     expect(onClose).toHaveBeenCalledTimes(3);
   });
+
+  it("allows configuring optional contract amount, revision quota and extra round fee", async () => {
+    setup();
+    fireEvent.change(title(), { target: { value: "Proyek Kontrak" } });
+    fireEvent.click(screen.getByRole("button", { name: /Kontrak & kuota revisi/i }));
+    fireEvent.change(screen.getByLabelText("Nilai kontrak (Rp)"), {
+      target: { value: "15.000.000" },
+    });
+    fireEvent.change(screen.getByLabelText("Kuota putaran revisi"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Biaya tambahan / ronde (Rp)"), {
+      target: { value: "1500000" },
+    });
+
+    await submit();
+    expect(sent().contract_config).toEqual({
+      contractAmountIdr: 15_000_000,
+      includedRevisionRounds: 3,
+      extraRoundPriceIdr: 1_500_000,
+    });
+  });
 });
 
 describe("VersionUploadModal", () => {

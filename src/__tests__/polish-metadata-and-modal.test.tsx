@@ -44,6 +44,24 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
     const missing = buildReviewPageMetadata(null);
     expect(missing.title).toBe("Link Review Tidak Aktif — SignOff");
     expect(missing.robots).toEqual({ index: false, follow: false });
+
+    const activeEn = buildReviewPageMetadata({
+      title: "Landing KopiKita",
+      studioName: "Studio Merdeka",
+      archived: false,
+      locale: "en",
+    });
+    expect(activeEn.title).toBe("Design Review: Landing KopiKita · Studio Merdeka — SignOff");
+    expect(activeEn.openGraph?.locale).toBe("en_US");
+    expect(String(activeEn.description)).toContain("invited you to review");
+
+    const archivedEn = buildReviewPageMetadata({
+      title: "Secret Project",
+      archived: true,
+      locale: "en",
+    });
+    expect(archivedEn.title).toBe("Review Link Inactive — SignOff");
+    expect(String(archivedEn.description)).not.toContain("Secret Project");
   });
 
   it("resolves metadataBase & canonicalUrl cleanly without throwing on malformed env values", () => {
@@ -58,6 +76,12 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
 
     const pubMeta = buildPublicPageMetadata({ path: "/demo" });
     expect(pubMeta.alternates?.canonical).toBe("https://signoff.id/demo");
+    expect(pubMeta.alternates?.languages).toEqual({
+      id: "https://signoff.id/demo",
+      en: "https://signoff.id/demo?lang=en",
+      "x-default": "https://signoff.id/demo",
+    });
+    expect(pubMeta.openGraph?.alternateLocale).toEqual(["en_US"]);
     expect(pubMeta.robots).toMatchObject({ index: true, follow: true });
 
     const noIdx = buildNoIndexMetadata("Private");
@@ -65,9 +89,18 @@ describe("SEO Builders, Review Link Metadata, Redirect & VersionUploadModal Poli
 
     const jsonLd = buildLandingJsonLd();
     expect(jsonLd["@graph"]).toHaveLength(2);
+    expect(jsonLd["@graph"][0]).toMatchObject({
+      "@type": "WebSite",
+      inLanguage: ["id", "en"],
+    });
     expect(jsonLd["@graph"][1]).toMatchObject({
       "@type": "SoftwareApplication",
       url: "https://signoff.id/",
+      inLanguage: ["id", "en"],
+    });
+    expect(buildSitemapEntries()[0].alternates?.languages).toEqual({
+      id: "https://signoff.id/",
+      en: "https://signoff.id/?lang=en",
     });
 
     if (origApp === undefined) delete process.env.NEXT_PUBLIC_APP_URL;

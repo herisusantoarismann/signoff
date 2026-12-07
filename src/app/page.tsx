@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LandingAuthLink } from "@/components/atoms/LandingAuthLink";
+import { HeaderLocaleToggle } from "@/components/atoms/HeaderLocaleToggle";
 import { buildLandingJsonLd, buildPublicPageMetadata } from "@/lib/seo";
 
 export const dynamic = "force-static";
@@ -67,6 +68,7 @@ export default function LandingPage() {
           />
         </Link>
         <nav className="flex items-center gap-1.5 sm:gap-2" aria-label="Utama">
+          <HeaderLocaleToggle />
           <LandingAuthLink
             guestLabel="Masuk"
             authedLabel="Dashboard"

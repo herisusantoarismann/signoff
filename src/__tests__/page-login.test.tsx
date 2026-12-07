@@ -149,7 +149,10 @@ describe("login page", () => {
     expect(h.auth.signUp).toHaveBeenCalledWith(
       expect.objectContaining({
         email: "new@b.id",
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          data: { locale: "id" },
+        },
       })
     );
     expect(screen.getByText(/Cek email kamu untuk konfirmasi/)).toBeInTheDocument();
@@ -180,6 +183,7 @@ describe("login page", () => {
         email: "a@b.id",
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback?next=%2Fprojects%2F1`,
+          data: { locale: "id" },
         },
       });
       const resend = screen.getByRole("button", { name: "Kirim ulang (60s)" });

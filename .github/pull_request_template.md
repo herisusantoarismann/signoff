@@ -1,16 +1,16 @@
-## Apa yang berubah
+## Summary of Changes
 
-<!-- 1–3 kalimat: masalah apa yang diselesaikan dan bagaimana. -->
+<!-- 1–3 sentences explaining what problem was solved and how. -->
 
-## Cara mengecek
+## How to Verify
 
-<!-- Langkah singkat untuk reviewer: halaman, akun (owner/klien/demo), data yang dipakai. -->
+<!-- Brief steps for reviewers: routes, role (owner/client/demo), and sample actions. -->
 
 ## Checklist
 
-- [ ] `npm run check` lulus (typecheck, lint, format, unit test)
-- [ ] `npm run build` lulus
-- [ ] Test baru untuk positive, negative, dan edge case ([docs/TESTING.md](../docs/TESTING.md))
-- [ ] Tidak melanggar invariant di [AGENTS.md](../AGENTS.md); kalau mengubah salah satunya, ADR baru sudah ditambahkan
-- [ ] Teks UI dalam Bahasa Indonesia, sapaan "kamu", warna hanya untuk status pin ([docs/BRANDING.md](../docs/BRANDING.md))
-- [ ] Docs terkait ikut diperbarui (API, schema, screen)
+- [ ] `npm run check` passes (typecheck, lint, format, unit tests)
+- [ ] `npm run build` passes
+- [ ] Added tests covering positive, negative, and edge cases ([docs/TESTING.md](../docs/TESTING.md))
+- [ ] Architectural invariants in [AGENTS.md](../AGENTS.md) preserved (or documented in a new ADR)
+- [ ] UI copy, accessibility, and semantic pin-status colors match [docs/BRANDING.md](../docs/BRANDING.md)
+- [ ] Relevant documentation updated (API, schema, screens, deployment)

@@ -4,6 +4,7 @@ import {
   type PinStatus,
   type ProjectActivityRecord,
 } from "@/lib/domain/types";
+import { formatIdr } from "@/lib/future/contract-quota";
 
 /**
  * Human sentence for a timeline entry (without the actor name), e.g. "menandai Pin #3 selesai".
@@ -31,8 +32,16 @@ export function describeActivity(
       const label = PIN_STATUS_LABELS[m.status as PinStatus];
       return label ? `mengubah status${pin} jadi ${label}` : `mengubah status${pin}`;
     }
+    case "pin_scope_changed":
+      return m.scopeStatus === "out_of_scope"
+        ? `menandai${pin} sebagai Out of Scope`
+        : `mengembalikan${pin} ke dalam scope`;
     case "pin_resolved":
       return `menandai${pin} selesai`;
+    case "fix_confirmed":
+      return `mengonfirmasi perbaikan${pin} sudah OK`;
+    case "fix_rejected":
+      return `membuka kembali${pin} (perbaikan belum sesuai)`;
     case "pin_deleted":
       return `menghapus${pin}`;
     case "comment_added":
@@ -47,6 +56,20 @@ export function describeActivity(
         return `mencatat ACC${version}${via}`;
       }
       return `menyetujui (ACC)${version}`;
+    case "change_order_proposed": {
+      const amount = typeof m.amountIdr === "number" ? ` (${formatIdr(m.amountIdr)})` : "";
+      const title = typeof m.title === "string" && m.title ? `: ${m.title}` : "";
+      return `mengajukan biaya tambahan${title}${amount}`;
+    }
+    case "change_order_accepted": {
+      const amount = typeof m.amountIdr === "number" ? ` (${formatIdr(m.amountIdr)})` : "";
+      const title = typeof m.title === "string" && m.title ? `: ${m.title}` : "";
+      return `menyetujui biaya tambahan${title}${amount}`;
+    }
+    case "change_order_declined": {
+      const title = typeof m.title === "string" && m.title ? `: ${m.title}` : "";
+      return `menolak biaya tambahan${title}`;
+    }
     case "share_token_rotated":
       return "membuat link review baru";
     case "project_archived":

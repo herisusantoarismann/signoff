@@ -1,9 +1,10 @@
 import { isSupabaseAdminConfigured } from "@/lib/supabase/config";
+import { normalizeLocale } from "@/lib/i18n/types";
 import { OG_IMAGE_SIZE, buildSignOffOgImageResponse } from "@/lib/seo/og-card";
 import type { ReviewMetadataProject } from "@/lib/seo/review-metadata";
 import { fetchSafeReviewPreviewInfo } from "@/lib/seo/review-preview";
 
-export const alt = "Undangan Review Desain — SignOff";
+export const alt = "Design Review Invitation — SignOff";
 export const size = OG_IMAGE_SIZE;
 export const contentType = "image/png";
 
@@ -32,18 +33,33 @@ export default async function ReviewOpenGraphImage({
     });
   }
 
+  const isEn = normalizeLocale(project.locale) === "en";
+
   if (project.archived) {
     return buildSignOffOgImageResponse({
-      heading: "Link Review Tidak Aktif",
-      subtitle:
-        "Proyek ini sedang diarsipkan atau link telah diganti. Hubungi desainer Anda untuk link terbaru.",
+      heading: isEn ? "Review Link Inactive" : "Link Review Tidak Aktif",
+      subtitle: isEn
+        ? "This project is archived or the link has changed. Contact your designer for the latest review link."
+        : "Proyek ini sedang diarsipkan atau link telah diganti. Hubungi desainer Anda untuk link terbaru.",
       footerLeft: "SignOff · Visual Review",
-      footerRight: "LINK NONAKTIF",
+      footerRight: isEn ? "LINK INACTIVE" : "LINK NONAKTIF",
       dotColor: "#F43F5E",
     });
   }
 
   const studio = project.studioName?.trim();
+  if (isEn) {
+    return buildSignOffOgImageResponse({
+      heading: project.title.trim() || "Design Review",
+      subtitle: studio
+        ? `${studio} invited you to review the design, drop feedback pins directly on the artwork, and lock sign-off.`
+        : "Tap this link to review the design, drop feedback pins directly on the artwork, and lock sign-off.",
+      badgeText: studio ? `From ${studio}` : "Review Invitation",
+      footerLeft: "SignOff · Open directly in your mobile or desktop browser",
+      footerRight: "NO SIGN-UP",
+    });
+  }
+
   return buildSignOffOgImageResponse({
     heading: project.title.trim() || "Review Desain",
     subtitle: studio

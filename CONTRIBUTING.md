@@ -1,114 +1,114 @@
-# Panduan Kontribusi — SignOff
+# Contributing Guide — SignOff
 
-Dokumen ini menjelaskan **cara kerja sehari-hari** di repo ini, supaya kode dari siapa pun (orang, maupun agen AI) terlihat seperti ditulis oleh satu tim. Aturan _apa_ yang ditulis ada di [docs/CODING_RULES.md](docs/CODING_RULES.md); dokumen ini tentang _bagaimana_ alurnya.
+This document describes the **day-to-day workflow** for this repository so code from any contributor (human or AI agent) reads as if written by one consistent team. _What_ to write is defined in [docs/CODING_RULES.md](docs/CODING_RULES.md); this document covers _how_ we ship changes.
 
-> Prinsip utama: **style tidak didiskusikan di review, tapi ditegakkan mesin.** Format diurus Prettier, aturan kode diurus ESLint, dan keduanya jalan otomatis sebelum commit dan di CI. Review fokus ke logika, keamanan, dan UX.
+> Core principle: **code style is enforced by tooling, not debated in review.** Prettier handles formatting, ESLint enforces code and import rules, and both run automatically before commit and in CI. Code review focuses on correctness, security, and UX.
 
 ---
 
-## 1. Setup pertama kali
+## 1. Initial Setup
 
 ```powershell
 git clone https://github.com/herisusantoarismann/signoff.git
 cd signoff
-npm install          # juga memasang git hooks (husky) lewat script "prepare"
-npm run dev          # http://localhost:3000, /demo jalan tanpa env apa pun
+npm install          # also installs git hooks (husky) via "prepare"
+npm run dev          # http://localhost:3000, /demo works without any env vars
 ```
 
-Untuk mode full stack (Supabase), ikuti [README.md → Opsi B](README.md#opsi-b--full-stack-dengan-supabase).
+For full-stack Supabase mode, follow [README.md → Option B](README.md#option-b--full-stack-with-supabase).
 
-**Editor (VS Code disarankan):**
+**Editor (VS Code recommended):**
 
-- Buka repo, lalu terima saran ekstensi dari [.vscode/extensions.json](.vscode/extensions.json) (Prettier, ESLint, Tailwind CSS IntelliSense, dll.).
-- [.vscode/settings.json](.vscode/settings.json) sudah menyalakan _Format on Save_ dengan Prettier dan ESLint fix saat menyimpan. [.editorconfig](.editorconfig) mengatur spasi, encoding, dan line ending untuk editor lain.
-- Jangan mengubah konfigurasi format di editor masing-masing; satu-satunya sumber kebenaran adalah [.prettierrc.json](.prettierrc.json).
+- Open the repository and accept the recommended extensions from [.vscode/extensions.json](.vscode/extensions.json) (Prettier, ESLint, Tailwind CSS IntelliSense, etc.).
+- [.vscode/settings.json](.vscode/settings.json) enables _Format on Save_ with Prettier and ESLint auto-fix. [.editorconfig](.editorconfig) aligns indentation, UTF-8 encoding, and LF line endings across other editors.
+- Do not override formatting rules locally; [.prettierrc.json](.prettierrc.json) is the single source of truth.
 
 ---
 
-## 2. Alur kerja sebuah perubahan
+## 2. Change Workflow
 
-1. **Ambil `main` terbaru**, lalu buat branch:
+1. **Pull latest `main`**, then create a branch:
 
-   | Jenis     | Nama branch             | Contoh                    |
-   | --------- | ----------------------- | ------------------------- |
-   | Fitur     | `feat/<slug-singkat>`   | `feat/revision-quota`     |
-   | Perbaikan | `fix/<slug-singkat>`    | `fix/reply-lost-on-error` |
-   | Lainnya   | `<type>/<slug-singkat>` | `docs/testing-guide`      |
+   | Kind    | Branch Name           | Example                   |
+   | ------- | --------------------- | ------------------------- |
+   | Feature | `feat/<short-slug>`   | `feat/revision-quota`     |
+   | Bug fix | `fix/<short-slug>`    | `fix/reply-lost-on-error` |
+   | Other   | `<type>/<short-slug>` | `docs/testing-guide`      |
 
-2. **Baca dokumen yang relevan dulu** (tabel di [AGENTS.md](AGENTS.md#documentation-index)). Kalau perubahanmu menyentuh salah satu _invariant_ di AGENTS.md, tulis ADR baru di [docs/adr/](docs/adr/README.md) sebelum coding.
-3. **Tulis kode + test bersamaan.** Lihat [docs/TESTING.md](docs/TESTING.md) untuk pola test yang dipakai.
-4. **Jalankan gerbang lokal** sebelum push:
+2. **Read the relevant documentation first** (see the index in [AGENTS.md](AGENTS.md#documentation-index)). If your change modifies or adds an architectural invariant in `AGENTS.md`, write a new ADR under [docs/adr/](docs/adr/README.md) before coding.
+3. **Write implementation and tests together.** Follow the patterns in [docs/TESTING.md](docs/TESTING.md).
+4. **Run local verification gates** before pushing:
 
    ```powershell
-   npm run check        # typecheck + lint + format:check + unit test
-   npm run build        # wajib kalau menyentuh routing, metadata, atau config
-   npm run test:e2e     # wajib kalau menyentuh alur klien/desainer di browser
+   npm run check        # typecheck + lint + format:check + unit tests
+   npm run build        # required when touching routing, metadata, or config
+   npm run test:e2e     # required when touching client/designer browser flows
    ```
 
-5. **Commit** kecil dan atomik (lihat §3). Hook `pre-commit` otomatis merapikan file yang di-stage.
-6. **Buka Pull Request** ke `main`. Isi template PR; CI harus hijau sebelum merge.
+5. **Keep commits small and atomic** (see §3). The `pre-commit` hook automatically formats and lints staged files.
+6. **Open a Pull Request** targeting `main`. Complete the PR template; CI must be green before merging.
 
 ---
 
-## 3. Commit message
+## 3. Commit Messages
 
-Format [Conventional Commits](https://www.conventionalcommits.org/), dicek otomatis oleh hook `commit-msg` ([scripts/check-commit-msg.mjs](scripts/check-commit-msg.mjs)):
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/), verified automatically by the `commit-msg` hook ([scripts/check-commit-msg.mjs](scripts/check-commit-msg.mjs)):
 
+```text
+<type>(<scope>): <imperative lowercase summary in English>
 ```
-<type>(<scope>): <ringkasan imperatif dalam bahasa Inggris, huruf kecil>
-```
 
-| Type       | Kapan dipakai                                   |
-| ---------- | ----------------------------------------------- |
-| `feat`     | Fitur baru yang terlihat pengguna               |
-| `fix`      | Perbaikan bug                                   |
-| `perf`     | Perbaikan performa tanpa mengubah perilaku      |
-| `refactor` | Ubah struktur kode tanpa mengubah perilaku      |
-| `test`     | Hanya menambah/mengubah test                    |
-| `docs`     | Hanya dokumentasi                               |
-| `chore`    | Config, dependency, tooling                     |
-| `ci`       | Workflow GitHub Actions                         |
-| `build`    | Proses build / bundler                          |
-| `style`    | Format saja (jarang perlu, Prettier sudah urus) |
+| Type       | When to Use                                                  |
+| ---------- | ------------------------------------------------------------ |
+| `feat`     | New user-facing feature                                      |
+| `fix`      | Bug fix                                                      |
+| `perf`     | Performance improvement with no behavioral change            |
+| `refactor` | Code restructuring with no behavioral change                 |
+| `test`     | Adding or updating tests only                                |
+| `docs`     | Documentation changes only                                   |
+| `chore`    | Config, dependencies, or tooling maintenance                 |
+| `ci`       | GitHub Actions workflow updates                              |
+| `build`    | Build system or bundler adjustments                          |
+| `style`    | Pure formatting changes (rarely needed; handled by Prettier) |
 
-Scope yang lazim: `api`, `ui`, `web`, `seo`, `db`, `auth`, `upload`, `realtime`, `demo`, `config`.
+Common scopes: `api`, `ui`, `web`, `seo`, `db`, `auth`, `upload`, `realtime`, `demo`, `i18n`, `config`.
 
-Contoh yang baik: `fix(api): reject pins on older versions` · `perf(web): lazy-load supabase sdk`.
-Contoh yang ditolak: `update`, `Fix bug`, `wip`.
+Good examples: `fix(api): reject pins on older versions` · `perf(web): lazy-load supabase sdk`.  
+Rejected examples: `update`, `Fix bug`, `wip`.
 
-Jangan mencampur migrasi DB, refactor besar, dan perubahan docs dalam satu commit kalau bisa dipisah bersih.
+Avoid mixing database migrations, large UI refactors, and documentation rewrites into a single commit when they can be cleanly separated.
 
 ---
 
-## 4. Apa yang dijaga otomatis
+## 4. Automated Guardrails
 
-| Lapisan        | Alat                                                 | Yang dicek                                                                                                       |
-| -------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Editor         | `.editorconfig`                                      | UTF-8, LF, 2 spasi, newline di akhir file                                                                        |
-| Saat commit    | husky + lint-staged                                  | ESLint `--fix` + Prettier pada file yang di-stage; format commit message                                         |
-| Git            | `.gitattributes`                                     | Semua file teks di-commit dengan LF (Windows/macOS/Linux sama)                                                   |
-| ESLint         | [eslint.config.mjs](eslint.config.mjs)               | `import type`, `===`, arah import Atomic Design, larangan import modul server-only ke komponen, hooks deps, dll. |
-| Prettier       | [.prettierrc.json](.prettierrc.json)                 | Seluruh format kode + **urutan class Tailwind**                                                                  |
-| TypeScript     | `tsconfig.json` (`strict`)                           | Tipe                                                                                                             |
-| CI (setiap PR) | [.github/workflows/ci.yml](.github/workflows/ci.yml) | typecheck, lint (0 warning), format, unit test + coverage, build                                                 |
+| Layer         | Tool                                                 | What It Checks                                                                                          |
+| ------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Editor        | `.editorconfig`                                      | UTF-8, LF, 2 spaces, final newline                                                                      |
+| Pre-commit    | husky + lint-staged                                  | ESLint `--fix` + Prettier on staged files; commit message format validation                             |
+| Git           | `.gitattributes`                                     | Commits all text files with LF line endings across Windows/macOS/Linux                                  |
+| ESLint        | [eslint.config.mjs](eslint.config.mjs)               | `import type`, `===`, Atomic Design import direction, blocking server-only imports on client, hook deps |
+| Prettier      | [.prettierrc.json](.prettierrc.json)                 | Code formatting + **automatic Tailwind class sorting**                                                  |
+| TypeScript    | `tsconfig.json` (`strict`)                           | Strict static type checking                                                                             |
+| CI (every PR) | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Typecheck, lint (0 warnings), format check, unit tests + coverage, production build                     |
 
-Kalau hook menolak commit-mu, **perbaiki masalahnya**, jangan melewati dengan `--no-verify`. CI akan menolak hal yang sama.
-
----
-
-## 5. Checklist review (untuk reviewer)
-
-Style sudah dicek mesin; reviewer fokus ke:
-
-- [ ] **Benar:** logika sesuai kontrak di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); edge case (kosong, batas, offline, gagal) tertangani.
-- [ ] **Aman:** tidak mempercayai input klien untuk peran/nama/ID; secret tetap di server; error mentah tidak bocor ke UI ([docs/SECURITY_AND_AUTH.md](docs/SECURITY_AND_AUTH.md)).
-- [ ] **Data user tidak hilang:** saat aksi gagal, teks yang sudah diketik tetap ada dan pesan errornya jelas.
-- [ ] **Test:** ada positive, negative, dan edge case; test gagal kalau perubahannya di-revert.
-- [ ] **UX & brand:** Bahasa Indonesia natural dengan sapaan "kamu", target sentuh ≥ 44px, warna hanya untuk status pin.
-- [ ] **Docs:** API, schema, screen, atau ADR ikut diperbarui kalau berubah.
+If a hook rejects your commit, **fix the underlying issue** instead of bypassing with `--no-verify` — CI runs the exact same checks.
 
 ---
 
-## 6. Menambah dependency
+## 5. Reviewer Checklist
 
-Sebelum `npm install <paket>`, tanya: bisa diselesaikan dengan kode < 50 baris atau API platform? Proyek ini menargetkan free tier dan halaman yang ringan untuk HP klien. Kalau tetap perlu, sebutkan alasannya di PR, dan cek ukuran bundle lewat output `npm run build` (kolom _First Load JS_).
+Formatting is verified automatically; reviewers focus on:
+
+- [ ] **Correctness:** logic matches [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); edge cases (empty, bounds, offline, failure) are handled cleanly.
+- [ ] **Security:** never trust client input for role/name/ID; keep secrets server-only; never leak raw internal errors to UI ([docs/SECURITY_AND_AUTH.md](docs/SECURITY_AND_AUTH.md)).
+- [ ] **No lost user input:** when an action fails, typed text remains intact and error messages stay clear and visible.
+- [ ] **Tests:** cover positive, negative, and edge cases; tests fail if the change is reverted.
+- [ ] **UX & brand:** natural bilingual copy (`ID` default with `"kamu"` / clean `EN` dictionary support), touch targets >= 44px, semantic colors reserved for pin statuses.
+- [ ] **Docs:** update API, schema, screen, or ADR docs whenever contracts change.
+
+---
+
+## 6. Adding Dependencies
+
+Before running `npm install <package>`, ask whether the need can be solved in < 50 lines of clean TypeScript or with native platform APIs. This project targets free-tier limits and fast mobile loads over cellular connections. If a new package is truly needed, explain why in the PR description and verify bundle impact via `npm run build` (_First Load JS_ column).

@@ -4,7 +4,10 @@ import type { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { guestCookieName, verifyGuestToken } from "@/lib/security/guest-session";
+import { normalizeContractConfig } from "@/lib/future/contract-quota";
+import { normalizeLocale } from "@/lib/i18n";
 import type {
+  ChangeOrderRecord,
   DesignFrameRecord,
   DesignVersionRecord,
   PinCommentRecord,
@@ -89,35 +92,42 @@ export async function buildReviewBundle(
 ): Promise<ReviewBundle> {
   const admin = createAdminSupabaseClient();
 
-  const [profileRes, versionsRes, framesRes, pinsRes, commentsRes, actRes] = await Promise.all([
-    admin.from("profiles").select("studio_name").eq("id", project.owner_id).maybeSingle(),
-    admin
-      .from("design_versions")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("version_number", { ascending: true }),
-    admin
-      .from("design_frames")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("sort_order", { ascending: true }),
-    admin
-      .from("pins")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("pin_number", { ascending: true }),
-    admin
-      .from("pin_comments")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: true }),
-    admin
-      .from("project_activity")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+  const [profileRes, versionsRes, framesRes, pinsRes, commentsRes, actRes, coRes, votesRes] =
+    await Promise.all([
+      admin.from("profiles").select("studio_name").eq("id", project.owner_id).maybeSingle(),
+      admin
+        .from("design_versions")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("version_number", { ascending: true }),
+      admin
+        .from("design_frames")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("sort_order", { ascending: true }),
+      admin
+        .from("pins")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("pin_number", { ascending: true }),
+      admin
+        .from("pin_comments")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("created_at", { ascending: true }),
+      admin
+        .from("project_activity")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      admin
+        .from("change_orders")
+        .select("*")
+        .eq("project_id", project.id)
+        .order("created_at", { ascending: false }),
+      admin.from("pin_votes").select("pin_id, voter_key").eq("project_id", project.id),
+    ]);
 
   const rawFrames = (framesRes.data ?? []) as DesignFrameRecord[];
   const thumbPathOf = (f: DesignFrameRecord) => {
@@ -169,10 +179,33 @@ export async function buildReviewBundle(
     commentsByPin.set(c.pin_id, list);
   }
 
+  const actorVoterKey =
+    actor.role === "owner"
+      ? `owner:${actor.ownerId ?? "owner"}`
+      : `guest:${actor.guestId ?? actor.name}`;
+  const voteCounts = new Map<string, number>();
+  const viewerVotedPins = new Set<string>();
+  for (const row of (votesRes.data ?? []) as { pin_id: string; voter_key: string }[]) {
+    voteCounts.set(row.pin_id, (voteCounts.get(row.pin_id) ?? 0) + 1);
+    if (row.voter_key === actorVoterKey) {
+      viewerVotedPins.add(row.pin_id);
+    }
+  }
+
   const pins: PinRecord[] = visiblePins.map((p) => ({
     ...p,
     comments: commentsByPin.get(p.id) ?? [],
+    vote_count: voteCounts.get(p.id) ?? 0,
+    viewer_has_voted: viewerVotedPins.has(p.id),
   }));
+
+  const changeOrders: ChangeOrderRecord[] = ((coRes.data ?? []) as ChangeOrderRecord[]).map(
+    (co) => ({
+      ...co,
+      amount_idr: Number(co.amount_idr) || 0,
+      extra_rounds: Number(co.extra_rounds) || 0,
+    })
+  );
 
   return {
     project: {
@@ -184,11 +217,15 @@ export async function buildReviewBundle(
       review_due_at: project.review_due_at,
       archived_at: project.archived_at,
       studio_name: profileRes.data?.studio_name ?? null,
+      contract_config: normalizeContractConfig(project.contract_config),
+      final_approver_name: project.final_approver_name ?? null,
+      locale: normalizeLocale(project.locale),
     },
     actor,
     versions: (versionsRes.data ?? []) as DesignVersionRecord[],
     frames,
     pins,
     activities: (actRes.data ?? []) as ProjectActivityRecord[],
+    changeOrders,
   };
 }

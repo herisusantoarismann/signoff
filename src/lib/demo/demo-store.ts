@@ -1,16 +1,27 @@
 import {
   assertCanApproveVersion,
   assertCanCreatePin,
+  assertCanProposeChangeOrder,
   assertCanRecordApproval,
+  assertCanRespondChangeOrder,
+  assertCanSetPinScope,
+  assertCanTogglePinVote,
+  assertCanVerifyPinFix,
   buildApprovalStatement,
   buildOwnerRecordedStatement,
 } from "@/lib/future/revision-policy";
+import {
+  applyAcceptedChangeOrderToContract,
+  sanitizeChangeOrderInput,
+} from "@/lib/future/change-orders";
 import type {
   ApprovalSource,
+  ChangeOrderRecord,
   DesignFrameRecord,
   DesignVersionRecord,
   PinCommentRecord,
   PinRecord,
+  PinScopeStatus,
   PinStatus,
   ProjectRecord,
   ReviewActor,
@@ -258,6 +269,9 @@ export function createInitialDemoBundle(role: "client" | "owner" = "client"): Re
       review_due_at: "2026-12-15T17:00:00.000Z",
       archived_at: null,
       studio_name: "Studio Senja",
+      contract_config: null,
+      final_approver_name: null,
+      locale: "id",
     },
     actor,
     versions,
@@ -273,6 +287,7 @@ export function createInitialDemoBundle(role: "client" | "owner" = "client"): Re
         created_at: "2026-11-26T10:30:00.000Z",
       },
     ],
+    changeOrders: [],
   };
 }
 
@@ -322,6 +337,7 @@ export function loadDemoBundle(role: "client" | "owner"): ReviewBundle {
           return dropDeadDemoUploads({
             ...(parsed as Omit<ReviewBundle, "actor">),
             activities: Array.isArray(parsed.activities) ? parsed.activities : fresh.activities,
+            changeOrders: Array.isArray(parsed.changeOrders) ? parsed.changeOrders : [],
             actor: fresh.actor,
           });
         }
@@ -386,7 +402,9 @@ function getDemoPolicyProject(bundle: ReviewBundle): ProjectRecord {
     client_name: bundle.project.client_name,
     share_token: bundle.project.share_token,
     passcode_hash: null,
-    contract_config: null,
+    contract_config: bundle.project.contract_config ?? null,
+    final_approver_name: bundle.project.final_approver_name ?? null,
+    locale: bundle.project.locale ?? "id",
     review_due_at: bundle.project.review_due_at,
     owner_last_viewed_at: null,
     archived_at: bundle.project.archived_at,
@@ -749,6 +767,257 @@ export function demoUploadVersion(
     ...bundle,
     versions: [...bundle.versions, version],
     frames: [...bundle.frames, ...frames],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoChangePinScope(
+  bundle: ReviewBundle,
+  pinId: string,
+  scopeStatus: PinScopeStatus
+): ReviewBundle {
+  const pin = bundle.pins.find((p) => p.id === pinId);
+  if (!pin) throw new Error("Pin tidak ditemukan.");
+  const frame = bundle.frames.find((f) => f.id === pin.frame_id);
+  const version = bundle.versions.find((v) => v.id === frame?.version_id);
+  if (!version) throw new Error("Versi tidak ditemukan.");
+
+  assertCanSetPinScope({
+    project: getDemoPolicyProject(bundle),
+    version,
+    pin,
+    actorRole: bundle.actor.role,
+  });
+
+  const next: ReviewBundle = {
+    ...bundle,
+    pins: bundle.pins.map((p) => (p.id === pinId ? { ...p, scope_status: scopeStatus } : p)),
+    activities: [
+      {
+        id: `demo-act-${Date.now()}`,
+        project_id: bundle.project.id,
+        actor_name: bundle.actor.name,
+        action_type: "pin_scope_changed",
+        metadata: { pinNumber: pin.pin_number, scopeStatus },
+        created_at: new Date().toISOString(),
+      },
+      ...bundle.activities,
+    ],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoProposeChangeOrder(bundle: ReviewBundle, rawInput: unknown): ReviewBundle {
+  assertCanProposeChangeOrder({
+    project: getDemoPolicyProject(bundle),
+    actorRole: bundle.actor.role,
+  });
+  const input = sanitizeChangeOrderInput(rawInput);
+  const now = new Date().toISOString();
+
+  let pins = bundle.pins;
+  let targetPinNumber: number | undefined;
+  if (input.kind === "out_of_scope_pin" && input.pinId) {
+    const targetPin = bundle.pins.find((p) => p.id === input.pinId);
+    if (!targetPin) throw new Error("Pin tidak ditemukan.");
+    targetPinNumber = targetPin.pin_number;
+    pins = bundle.pins.map((p) =>
+      p.id === input.pinId ? { ...p, scope_status: "out_of_scope" } : p
+    );
+  }
+
+  const created: ChangeOrderRecord = {
+    id: `demo-co-${Date.now()}`,
+    project_id: bundle.project.id,
+    pin_id: input.pinId,
+    kind: input.kind,
+    title: input.title,
+    amount_idr: input.amountIdr,
+    extra_rounds: input.extraRounds,
+    status: "proposed",
+    proposed_by_name: bundle.actor.name,
+    accepted_by_name: null,
+    accepted_at: null,
+    declined_at: null,
+    created_at: now,
+  };
+
+  const next: ReviewBundle = {
+    ...bundle,
+    pins,
+    changeOrders: [created, ...(bundle.changeOrders ?? [])],
+    activities: [
+      {
+        id: `demo-act-${Date.now()}-co`,
+        project_id: bundle.project.id,
+        actor_name: bundle.actor.name,
+        action_type: "change_order_proposed",
+        metadata: {
+          changeOrderId: created.id,
+          kind: created.kind,
+          title: created.title,
+          amountIdr: created.amount_idr,
+          extraRounds: created.extra_rounds,
+          ...(targetPinNumber !== undefined ? { pinNumber: targetPinNumber } : {}),
+        },
+        created_at: now,
+      },
+      ...bundle.activities,
+    ],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoRespondChangeOrder(
+  bundle: ReviewBundle,
+  changeOrderId: string,
+  decision: "accepted" | "declined"
+): ReviewBundle {
+  const existing = (bundle.changeOrders ?? []).find((c) => c.id === changeOrderId);
+  if (!existing) throw new Error("Change order tidak ditemukan.");
+
+  assertCanRespondChangeOrder({
+    project: getDemoPolicyProject(bundle),
+    order: existing,
+    actorRole: bundle.actor.role,
+  });
+
+  const now = new Date().toISOString();
+  const updated: ChangeOrderRecord = {
+    ...existing,
+    status: decision,
+    accepted_by_name: bundle.actor.name,
+    accepted_at: decision === "accepted" ? now : existing.accepted_at,
+    declined_at: decision === "declined" ? now : existing.declined_at,
+  };
+
+  const latest = latestOf(bundle);
+  const nextContract =
+    decision === "accepted"
+      ? applyAcceptedChangeOrderToContract(
+          bundle.project.contract_config,
+          updated,
+          Math.max(0, latest?.round_number ?? 0)
+        )
+      : bundle.project.contract_config;
+
+  const next: ReviewBundle = {
+    ...bundle,
+    project: {
+      ...bundle.project,
+      contract_config: nextContract,
+    },
+    changeOrders: (bundle.changeOrders ?? []).map((c) => (c.id === changeOrderId ? updated : c)),
+    activities: [
+      {
+        id: `demo-act-${Date.now()}-co-resp`,
+        project_id: bundle.project.id,
+        actor_name: bundle.actor.name,
+        action_type: decision === "accepted" ? "change_order_accepted" : "change_order_declined",
+        metadata: {
+          changeOrderId: updated.id,
+          kind: updated.kind,
+          title: updated.title,
+          amountIdr: updated.amount_idr,
+          extraRounds: updated.extra_rounds,
+        },
+        created_at: now,
+      },
+      ...bundle.activities,
+    ],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoTogglePinVote(bundle: ReviewBundle, pinId: string): ReviewBundle {
+  const pin = bundle.pins.find((p) => p.id === pinId);
+  if (!pin) throw new Error("Pin tidak ditemukan.");
+  const frame = bundle.frames.find((f) => f.id === pin.frame_id);
+  const version = bundle.versions.find((v) => v.id === frame?.version_id);
+  if (!version) throw new Error("Versi tidak ditemukan.");
+
+  assertCanTogglePinVote({
+    project: getDemoPolicyProject(bundle),
+    version,
+    pin,
+  });
+
+  const nextVoted = !pin.viewer_has_voted;
+  const baseCount = pin.vote_count ?? 0;
+  const nextCount = nextVoted ? baseCount + 1 : Math.max(0, baseCount - 1);
+
+  const next: ReviewBundle = {
+    ...bundle,
+    pins: bundle.pins.map((p) =>
+      p.id === pinId ? { ...p, vote_count: nextCount, viewer_has_voted: nextVoted } : p
+    ),
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoVerifyPinFix(
+  bundle: ReviewBundle,
+  pinId: string,
+  decision: "confirmed" | "rejected",
+  comment?: string
+): ReviewBundle {
+  const pin = bundle.pins.find((p) => p.id === pinId);
+  if (!pin) throw new Error("Pin tidak ditemukan.");
+
+  assertCanVerifyPinFix({
+    project: getDemoPolicyProject(bundle),
+    pin,
+    actorRole: bundle.actor.role,
+  });
+
+  const now = new Date().toISOString();
+  const cleanComment = decision === "rejected" && comment?.trim() ? comment.trim() : null;
+  const nextPin: PinRecord =
+    decision === "confirmed"
+      ? { ...pin, client_verified_at: now, client_verified_by_name: bundle.actor.name }
+      : {
+          ...pin,
+          status: "open",
+          client_verified_at: null,
+          client_verified_by_name: null,
+          comments: cleanComment
+            ? [
+                ...pin.comments,
+                {
+                  id: `demo-c-${Date.now()}`,
+                  project_id: bundle.project.id,
+                  pin_id: pin.id,
+                  author_name: bundle.actor.name,
+                  author_role: "client",
+                  author_session_id: bundle.actor.guestId ?? null,
+                  body: cleanComment,
+                  edited_at: null,
+                  deleted_at: null,
+                  created_at: now,
+                },
+              ]
+            : pin.comments,
+        };
+
+  const next: ReviewBundle = {
+    ...bundle,
+    pins: bundle.pins.map((p) => (p.id === pinId ? nextPin : p)),
+    activities: [
+      {
+        id: `demo-act-${Date.now()}-fix`,
+        project_id: bundle.project.id,
+        actor_name: bundle.actor.name,
+        action_type: decision === "confirmed" ? "fix_confirmed" : "fix_rejected",
+        metadata: { pinNumber: pin.pin_number },
+        created_at: now,
+      },
+      ...bundle.activities,
+    ],
   };
   saveAndBroadcastDemoBundle(next);
   return next;

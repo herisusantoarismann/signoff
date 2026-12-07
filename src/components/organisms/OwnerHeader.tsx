@@ -3,7 +3,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, LogOut, Settings } from "lucide-react";
+import { BarChart3, ChevronDown, LogOut, Settings } from "lucide-react";
+import { LocaleToggle } from "@/components/atoms/LocaleToggle";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 
 function truncateMiddle(value: string, max = 22): string {
@@ -22,6 +24,7 @@ interface OwnerHeaderProps {
 
 export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderProps) {
   const router = useRouter();
+  const { locale, dict, setLocale } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -71,11 +74,19 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
       </div>
 
       <div ref={menuRef} className="relative flex items-center gap-2">
+        <LocaleToggle locale={locale} onChange={setLocale} />
+        <Link
+          href="/analytics"
+          className="hidden items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium text-[#52524E] hover:bg-[#F3F3EF] sm:inline-flex"
+        >
+          <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{dict.common.analytics}</span>
+        </Link>
         <Link
           href="/demo"
           className="hidden rounded px-2.5 py-1.5 text-xs font-medium text-[#52524E] hover:bg-[#F3F3EF] sm:inline-flex"
         >
-          Sandbox /demo
+          {dict.common.sandboxDemo}
         </Link>
         <button
           type="button"
@@ -91,12 +102,20 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
         {menuOpen && (
           <div className="absolute top-full right-0 mt-1.5 w-48 rounded-md border border-[#C9C9C0] bg-white py-1 shadow-lg">
             <Link
+              href="/analytics"
+              onClick={() => setMenuOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 text-sm text-[#141414] hover:bg-[#F3F3EF] sm:hidden"
+            >
+              <BarChart3 className="h-4 w-4 text-[#52524E]" />
+              {dict.common.analytics}
+            </Link>
+            <Link
               href="/settings"
               onClick={() => setMenuOpen(false)}
               className="flex items-center gap-2 px-3 py-2 text-sm text-[#141414] hover:bg-[#F3F3EF]"
             >
               <Settings className="h-4 w-4 text-[#52524E]" />
-              Pengaturan
+              {dict.common.settings}
             </Link>
             <button
               type="button"
@@ -104,7 +123,7 @@ export function OwnerHeader({ breadcrumb, accountLabel = "Akun" }: OwnerHeaderPr
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#141414] hover:bg-[#F3F3EF]"
             >
               <LogOut className="h-4 w-4" />
-              Keluar
+              {dict.common.signOut}
             </button>
           </div>
         )}

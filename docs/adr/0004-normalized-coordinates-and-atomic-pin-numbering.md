@@ -4,19 +4,19 @@
 
 ## Context
 
-Desain ditinjau di berbagai ukuran layar (desktop 1440 px, laptop, hingga HP 320–390 px) dan berbagai level zoom (50%–300%). Jika koordinat pin disimpan dalam satuan piksel mentah (`px`), posisi pin akan meleset saat dirender ulang di viewport berbeda atau saat mode pan/zoom dipakai. Di sisi lain, dua pengulas (atau klien & desainer) bisa menaruh pin pada frame yang sama secara bersamaan — tanpa sinkronisasi transaksi database, keduanya berisiko mendapat `pin_number` kembar dan gagal menabrak constraint `UNIQUE (frame_id, pin_number)`.
+Designs are reviewed across wildly varying screen widths (1440 px desktop, laptops, down to 320–390 px phones) and canvas zoom levels (50%–300%). Storing pin positions in raw pixels (`px`) would misplace markers across viewports and zoom/pan transforms. At the same time, two reviewers (or client and designer) can place pins on the same frame concurrently — computing `max(pin_number) + 1` in Node risks race conditions and `UNIQUE (frame_id, pin_number)` constraint failures.
 
 ## Decision
 
-1. **Hanya koordinat ternormalisasi `[0.0, 1.0]` (`src/lib/canvas/coordinates.ts`):**
-   - Posisi titik dihitung relatif terhadap `getBoundingClientRect()` permukaan gambar (`clamp((clientX - rect.left) / rect.width, 0, 1)`), yang otomatis memperhitungkan scroll dan transform zoom/pan.
-   - Area drag dinormalisasi ke sudut kiri-atas (`min(x1, x2)`, `min(y1, y2)`) dengan lebar/tinggi absolut (`abs(x2 - x1)`). Jika kedua sumbu `< 0.015`, micro-drag otomatis diciutkan menjadi `point` agar ketukan jari/mouse yang sedikit tergeser tidak menjadi kotak kosong.
-   - Nilai `NaN`, `Infinity`, negatif, maupun di atas `1` dijepit aman sebelum disimpan maupun saat dirender, dan constraint database memperkuat `CHECK (x_norm >= 0 AND x_norm <= 1)`.
-2. **Penomoran pin atomik lewat Postgres RPC `create_pin(...)` (`supabase/migrations/001_initial_schema.sql`):**
-   - Route Handler `POST /api/review/[token]/pins` tidak menghitung `max(pin_number) + 1` di aplikasi Node.
-   - Fungsi Postgres `create_pin(...)` mengunci baris frame induk dengan `SELECT ... FROM design_frames WHERE id = $1 FOR UPDATE`, menghitung nomor berikutnya secara atomik, lalu menyisipkan baris `pins` dan komentar pertama `pin_comments` dalam satu transaksi.
+1. **Normalized `[0.0, 1.0]` Coordinates Only (`src/lib/canvas/coordinates.ts`):**
+   - Point positions are computed relative to the rendered image bounding box via `getBoundingClientRect()` (`clamp((clientX - rect.left) / rect.width, 0, 1)`), automatically accounting for scroll and CSS zoom/pan transforms.
+   - Dragged area boxes normalize to top-left origin (`min(x1, x2)`, `min(y1, y2)`) with positive dimensions (`abs(x2 - x1)`). If both axes are `< 0.015`, accidental micro-drags collapse into a `point` pin rather than an unreadable tiny box.
+   - `NaN`, `Infinity`, negative values, and values `> 1` are clamped defensively both before persistence and during rendering, backed by Postgres `CHECK (x_norm >= 0 AND x_norm <= 1)` constraints.
+2. **Atomic Pin Numbering via Postgres RPC `create_pin(...)` (`supabase/migrations/001_initial_schema.sql`):**
+   - `POST /api/review/[token]/pins` never computes `pin_number` inside Node.
+   - `create_pin(...)` locks the parent frame row with `SELECT ... FROM design_frames WHERE id = $1 FOR UPDATE`, derives the next sequential number atomically, and inserts both `pins` and the initial `pin_comments` row within one transaction.
 
 ## Consequences
 
-- **Positif:** Pin selalu presisi di segala ukuran layar dan tahan _race condition_ ketika beberapa orang memberi komentar bersamaan.
-- **Konsekuensi:** Karena nomor dialokasikan saat pin dibuat (termasuk draft klien), menghapus draft dapat menyisakan celah nomor urut; hal ini diterima agar nomor pin yang sudah dikirim tidak pernah bergeser setelah disebut di chat.
+- **Positive:** Pin placement renders accurately across every device width and stays race-free under concurrent client/owner review bursts.
+- **Trade-off:** Because numbers are assigned at creation time (including client drafts), deleting a draft leaves a permanent number gap; this is accepted so submitted pin numbers (`#1`, `#2`) never shift after being referenced in chat.

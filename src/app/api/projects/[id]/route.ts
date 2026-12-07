@@ -7,6 +7,7 @@ import {
   requireOwnerProject,
 } from "@/lib/supabase/http";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
+import { sanitizeContractConfig } from "@/lib/future/contract-quota";
 import { hashPasscode, validatePasscodeFormat } from "@/lib/security/guest-session";
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -78,6 +79,24 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       }
     }
 
+    if (body.contract_config !== undefined) {
+      updates.contract_config = sanitizeContractConfig(body.contract_config);
+    }
+
+    if (body.final_approver_name !== undefined) {
+      updates.final_approver_name =
+        typeof body.final_approver_name === "string" && body.final_approver_name.trim()
+          ? body.final_approver_name.trim().slice(0, 80)
+          : null;
+    }
+
+    if (body.locale !== undefined) {
+      if (body.locale !== "id" && body.locale !== "en") {
+        return NextResponse.json({ error: "Bahasa proyek harus 'id' atau 'en'." }, { status: 400 });
+      }
+      updates.locale = body.locale;
+    }
+
     let archiveToggledTo: boolean | null = null;
     if (typeof body.archived === "boolean") {
       updates.archived_at = body.archived ? new Date().toISOString() : null;
@@ -93,7 +112,9 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .from("projects")
       .update(updates)
       .eq("id", id)
-      .select("id, title, client_name, share_token, review_due_at, archived_at")
+      .select(
+        "id, title, client_name, share_token, contract_config, final_approver_name, locale, review_due_at, archived_at"
+      )
       .single();
 
     if (error) throw error;

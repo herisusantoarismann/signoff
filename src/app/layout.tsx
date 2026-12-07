@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Schibsted_Grotesk, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/providers/ToastProvider";
+import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import {
   SITE_DESCRIPTION,
   SITE_KEYWORDS,
@@ -68,7 +69,9 @@ export default function RootLayout({
   return (
     <html lang="id" className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable}`}>
       <body className="min-h-screen bg-[#F3F3EF] font-sans text-[#141414] antialiased">
-        <ToastProvider>{children}</ToastProvider>
+        <LocaleProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </LocaleProvider>
       </body>
     </html>
   );
