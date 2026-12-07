@@ -6,6 +6,7 @@ import { AlertTriangle, Trash2 } from "lucide-react";
 import { OwnerHeader } from "@/components/organisms/OwnerHeader";
 import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import { useToast } from "@/components/providers/ToastProvider";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 const NETWORK_ERROR = "Koneksi gagal. Coba lagi.";
@@ -13,6 +14,7 @@ const NETWORK_ERROR = "Koneksi gagal. Coba lagi.";
 export default function SettingsPage() {
   const router = useRouter();
   const { showToast } = useToast();
+  const { locale } = useLocale();
 
   const [email, setEmail] = useState("");
   const [studioName, setStudioName] = useState("");
@@ -69,7 +71,10 @@ export default function SettingsPage() {
     if (!supabase || !newEmail.trim()) return;
     setBusy(true);
     try {
-      const { error } = await supabase.auth.updateUser({ email: newEmail.trim() });
+      const { error } = await supabase.auth.updateUser({
+        email: newEmail.trim(),
+        data: { locale },
+      });
       if (error) {
         showToast({ message: error.message, tone: "error" });
         return;

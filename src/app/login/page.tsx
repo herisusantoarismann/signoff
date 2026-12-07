@@ -80,7 +80,7 @@ function LoginFormInner() {
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/auth/callback`,
-            ...(locale !== "id" ? { data: { locale } } : {}),
+            data: { locale },
           },
         });
         if (signErr) {
@@ -129,7 +129,7 @@ function LoginFormInner() {
         email: trimmedEmail,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNextPath)}`,
-          ...(locale !== "id" ? { data: { locale } } : {}),
+          data: { locale },
         },
       });
       if (otpErr) {

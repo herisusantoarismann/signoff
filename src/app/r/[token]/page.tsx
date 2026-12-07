@@ -12,6 +12,7 @@ import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import { latestVersionOf } from "@/lib/utils/versions";
 import { formatDeadlineDate } from "@/lib/utils/dates";
+import type { AppLocale } from "@/lib/i18n";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type {
   ChangeOrderRecord,
@@ -29,6 +30,7 @@ interface GateProjectInfo {
   review_due_at: string | null;
   archived_at: string | null;
   studio_name: string | null;
+  locale?: AppLocale;
 }
 
 const GUEST_NAME_KEY = "signoff_last_guest_name";

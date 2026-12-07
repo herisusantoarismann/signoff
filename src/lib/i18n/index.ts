@@ -3,6 +3,18 @@ import { ID_DICTIONARY } from "@/lib/i18n/id";
 import { normalizeLocale, type AppLocale, type UiDictionary } from "@/lib/i18n/types";
 
 export { normalizeLocale, type AppLocale, type UiDictionary };
+export {
+  LOCALE_STORAGE_KEY,
+  LOCALE_COOKIE_NAME,
+  GEO_LOCALE_COOKIE_NAME,
+  parseLocaleCandidate,
+  parseAcceptLanguage,
+  detectLocaleFromHeaders,
+  isIndonesianTimeZone,
+  readCookieValue,
+  detectInitialClientLocale,
+  type ClientLocaleDetectOptions,
+} from "@/lib/i18n/detect";
 
 export function getDictionary(locale: unknown): UiDictionary {
   return normalizeLocale(locale) === "en" ? EN_DICTIONARY : ID_DICTIONARY;

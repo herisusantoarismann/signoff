@@ -1,9 +1,16 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { getDictionary, normalizeLocale, type AppLocale, type UiDictionary } from "@/lib/i18n";
-
-const STORAGE_KEY = "signoff_ui_locale";
+import {
+  LOCALE_COOKIE_NAME,
+  LOCALE_STORAGE_KEY,
+  detectInitialClientLocale,
+  getDictionary,
+  normalizeLocale,
+  parseLocaleCandidate,
+  type AppLocale,
+  type UiDictionary,
+} from "@/lib/i18n";
 
 interface LocaleContextValue {
   locale: AppLocale;
@@ -21,28 +28,50 @@ export function useLocale() {
   return useContext(LocaleContext);
 }
 
+function writeLocaleCookie(locale: AppLocale) {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${LOCALE_COOKIE_NAME}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  } catch {
+    // Ignore cookie write failures
+  }
+}
+
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<AppLocale>("id");
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "id" || saved === "en") {
-        setLocaleState(saved);
+    const detected = detectInitialClientLocale();
+    setLocaleState(detected);
+
+    function onStorage(e: StorageEvent) {
+      if (e.key !== LOCALE_STORAGE_KEY) return;
+      const next = parseLocaleCandidate(e.newValue);
+      if (next) {
+        setLocaleState(next);
+        writeLocaleCookie(next);
       }
-    } catch {
-      // Ignore storage access failures
     }
+
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+  }, [locale]);
 
   const setLocale = useCallback((next: AppLocale) => {
     const clean = normalizeLocale(next);
     setLocaleState(clean);
     try {
-      window.localStorage.setItem(STORAGE_KEY, clean);
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, clean);
     } catch {
       // Ignore storage failures
     }
+    writeLocaleCookie(clean);
   }, []);
 
   return (

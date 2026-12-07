@@ -726,6 +726,7 @@ describe("GET /api/review/[token]", () => {
         review_due_at: null,
         archived_at: null,
         studio_name: "Studio",
+        locale: "id",
       },
     });
     expect(h.fake.callsFor("pins")).toHaveLength(0);
