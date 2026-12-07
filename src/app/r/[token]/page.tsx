@@ -13,7 +13,14 @@ import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import { latestVersionOf } from "@/lib/utils/versions";
 import { formatDeadlineDate } from "@/lib/utils/dates";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
-import type { PinCommentRecord, PinRecord, PinStatus, ReviewBundle } from "@/lib/domain/types";
+import type {
+  ChangeOrderRecord,
+  ContractConfig,
+  PinCommentRecord,
+  PinRecord,
+  PinStatus,
+  ReviewBundle,
+} from "@/lib/domain/types";
 
 interface GateProjectInfo {
   id: string;
@@ -406,6 +413,118 @@ function ClientReviewInner() {
     );
   }
 
+  async function handleTogglePinVote(pinId: string) {
+    const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}/vote`, {
+      method: "POST",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast({
+        message: data.error || "Gagal memberi vote pin.",
+        tone: "error",
+      });
+      return;
+    }
+    setBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            pins: prev.pins.map((p) =>
+              p.id === pinId
+                ? {
+                    ...p,
+                    vote_count: data.vote_count,
+                    viewer_has_voted: data.viewer_has_voted,
+                  }
+                : p
+            ),
+          }
+        : prev
+    );
+  }
+
+  async function handleVerifyPinFix(
+    pinId: string,
+    decision: "confirmed" | "rejected",
+    comment?: string
+  ) {
+    const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}/verify-fix`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, comment }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast({
+        message: data.error || "Gagal memverifikasi perbaikan.",
+        tone: "error",
+      });
+      return;
+    }
+    const updated = data.pin as PinRecord;
+    setBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            pins: prev.pins.map((p) => (p.id === pinId ? { ...p, ...updated } : p)),
+          }
+        : prev
+    );
+    showToast({
+      message:
+        decision === "confirmed"
+          ? "Perbaikan dikonfirmasi sudah OK."
+          : "Pin dibuka kembali untuk revisi.",
+      tone: decision === "confirmed" ? "success" : "info",
+    });
+  }
+
+  async function handleRespondChangeOrder(
+    changeOrderId: string,
+    decision: "accepted" | "declined"
+  ) {
+    const res = await fetchOrOffline(
+      `/api/review/${token}/change-orders/${changeOrderId}/respond`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast({
+        message: data.error || "Gagal memproses keputusan biaya tambahan.",
+        tone: "error",
+      });
+      return;
+    }
+    const updated = data.changeOrder as ChangeOrderRecord;
+    const nextContract = (data.contract_config ?? null) as ContractConfig | null;
+    setBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            project: {
+              ...prev.project,
+              contract_config:
+                decision === "accepted" ? nextContract : prev.project.contract_config,
+            },
+            changeOrders: (prev.changeOrders ?? []).map((c) =>
+              c.id === changeOrderId ? updated : c
+            ),
+          }
+        : prev
+    );
+    showToast({
+      message:
+        decision === "accepted"
+          ? "Biaya tambahan disetujui dan dicatat ke kontrak."
+          : "Pengajuan biaya tambahan ditolak.",
+      tone: decision === "accepted" ? "success" : "info",
+    });
+  }
+
   async function handleApproveVersion(versionId: string, confirmName: string) {
     const res = await fetchOrOffline(`/api/review/${token}/versions/${versionId}/approve`, {
       method: "POST",
@@ -654,6 +773,9 @@ function ClientReviewInner() {
         onAddReply={handleAddReply}
         onEditComment={handleEditComment}
         onDeleteComment={handleDeleteComment}
+        onTogglePinVote={handleTogglePinVote}
+        onVerifyPinFix={handleVerifyPinFix}
+        onRespondChangeOrder={handleRespondChangeOrder}
         onApproveVersion={handleApproveVersion}
         topSlot={clientUtilityBar}
         initialFrameId={initialFrameId}

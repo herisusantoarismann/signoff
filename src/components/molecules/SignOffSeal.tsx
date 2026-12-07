@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Copy, ExternalLink } from "lucide-react";
+import { Copy, ExternalLink, FileCheck2 } from "lucide-react";
 import { formatIndonesianDateTime } from "@/lib/utils/dates";
 import { buildWhatsAppTextUrl } from "@/lib/utils/wa-summary";
 import { approvalSourceLabel, type DesignVersionRecord } from "@/lib/domain/types";
@@ -14,6 +14,7 @@ interface SignOffSealProps {
   nextStepHint: string;
   onCopied: () => void;
   onCopyFailed: () => void;
+  onOpenCertificate?: () => void;
 }
 
 /** Plain-text proof of approval, ready to paste into WhatsApp. */
@@ -52,6 +53,7 @@ export function SignOffSeal({
   nextStepHint,
   onCopied,
   onCopyFailed,
+  onOpenCertificate,
 }: SignOffSealProps) {
   const recorded = version.approval_method === "owner_recorded";
   const when = version.approved_at ? formatIndonesianDateTime(version.approved_at) : "";
@@ -123,6 +125,16 @@ export function SignOffSeal({
             <Copy className="h-4 w-4" aria-hidden="true" />
             Salin bukti ACC ke WA
           </button>
+          {onOpenCertificate && (
+            <button
+              type="button"
+              onClick={onOpenCertificate}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded border border-[#F3F3EF]/60 px-4 text-sm font-semibold text-[#F3F3EF] transition hover:bg-[#F3F3EF] hover:text-[#141414] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3F3EF] sm:flex-initial"
+            >
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+              Export PDF
+            </button>
+          )}
         </div>
       </div>
     </section>

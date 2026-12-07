@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, X } from "lucide-react";
+import { ArrowLeftRight, Sparkles, X } from "lucide-react";
 import type { DesignFrameRecord, DesignVersionRecord } from "@/lib/domain/types";
+import { renderVisualDiffToCanvas } from "@/lib/canvas/image-diff";
+import { getDictionary, type AppLocale } from "@/lib/i18n";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
 interface BeforeAfterSliderProps {
@@ -10,6 +12,7 @@ interface BeforeAfterSliderProps {
   versions: DesignVersionRecord[];
   frames: DesignFrameRecord[];
   initialFrameTitle?: string;
+  locale?: AppLocale;
   onClose: () => void;
 }
 
@@ -18,8 +21,10 @@ export function BeforeAfterSlider({
   versions,
   frames,
   initialFrameTitle,
+  locale = "id",
   onClose,
 }: BeforeAfterSliderProps) {
+  const dict = getDictionary(locale);
   const sortedVersions = useMemo(
     () => [...versions].sort((a, b) => a.version_number - b.version_number),
     [versions]
@@ -30,7 +35,12 @@ export function BeforeAfterSlider({
     sortedVersions[sortedVersions.length - 1]?.id ?? ""
   );
   const [split, setSplit] = useState(50);
+  const [showDiff, setShowDiff] = useState(false);
+  const [diffMessage, setDiffMessage] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const beforeImgRef = useRef<HTMLImageElement | null>(null);
+  const afterImgRef = useRef<HTMLImageElement | null>(null);
+  const diffCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const frameTitles = useMemo(() => {
@@ -54,7 +64,6 @@ export function BeforeAfterSlider({
   }, [open, onClose]);
 
   const trapRef = useFocusTrap<HTMLDivElement>(open);
-  if (!open) return null;
 
   const activeTitle = frameTitles.includes(selectedTitle) ? selectedTitle : frameTitles[0] || "";
 
@@ -69,6 +78,49 @@ export function BeforeAfterSlider({
   const afterFrame = frames.find(
     (f) => f.version_id === afterVersion?.id && f.title === activeTitle
   );
+
+  useEffect(() => {
+    if (!open || !showDiff || !beforeFrame || !afterFrame) {
+      setDiffMessage(null);
+      return;
+    }
+
+    const beforeEl = beforeImgRef.current;
+    const afterEl = afterImgRef.current;
+    const canvasEl = diffCanvasRef.current;
+    if (!beforeEl || !afterEl || !canvasEl) return;
+
+    const runDiff = () => {
+      if (!beforeEl.complete || !afterEl.complete) return;
+      const result = renderVisualDiffToCanvas(beforeEl, afterEl, canvasEl);
+      if (result.status === "size_mismatch") {
+        setDiffMessage(dict.workspace.diffMismatch);
+      } else if (result.status === "ready" && result.changedPixels === 0) {
+        setDiffMessage(dict.workspace.diffClean);
+      } else if (result.status === "error") {
+        setDiffMessage(dict.workspace.diffMismatch);
+      } else {
+        setDiffMessage(null);
+      }
+    };
+
+    runDiff();
+    beforeEl.addEventListener("load", runDiff);
+    afterEl.addEventListener("load", runDiff);
+    return () => {
+      beforeEl.removeEventListener("load", runDiff);
+      afterEl.removeEventListener("load", runDiff);
+    };
+  }, [
+    open,
+    showDiff,
+    beforeFrame,
+    afterFrame,
+    dict.workspace.diffClean,
+    dict.workspace.diffMismatch,
+  ]);
+
+  if (!open) return null;
 
   const dimensionMismatch =
     beforeFrame &&
@@ -159,7 +211,29 @@ export function BeforeAfterSlider({
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            aria-pressed={showDiff}
+            onClick={() => setShowDiff((v) => !v)}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-semibold transition ${
+              showDiff
+                ? "border-[#F43F5E] bg-[#F43F5E]/20 text-rose-200"
+                : "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{dict.workspace.diffToggle}</span>
+          </button>
         </div>
+
+        {showDiff && diffMessage && (
+          <p
+            data-testid="diff-status-message"
+            className="mt-2 rounded border border-amber-800 bg-amber-950/60 px-3 py-1.5 text-xs text-amber-200"
+          >
+            {diffMessage}
+          </p>
+        )}
 
         {dimensionMismatch && (
           <p className="mt-2 rounded border border-amber-800 bg-amber-950/60 px-3 py-1.5 text-xs text-amber-200">
@@ -193,6 +267,8 @@ export function BeforeAfterSlider({
               className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-lg border border-slate-700 select-none focus:outline-none"
             >
               <img
+                ref={afterImgRef}
+                crossOrigin="anonymous"
                 src={afterFrame.signed_url || afterFrame.image_path}
                 alt={`After ${afterVersion?.label}`}
                 className="pointer-events-none block w-full"
@@ -203,11 +279,21 @@ export function BeforeAfterSlider({
                 className="absolute inset-0"
               >
                 <img
+                  ref={beforeImgRef}
+                  crossOrigin="anonymous"
                   src={beforeFrame.signed_url || beforeFrame.image_path}
                   alt={`Before ${beforeVersion?.label}`}
                   className="pointer-events-none block w-full"
                 />
               </div>
+              {showDiff && !diffMessage && (
+                <canvas
+                  ref={diffCanvasRef}
+                  data-testid="visual-diff-canvas"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                />
+              )}
               <div
                 onPointerDown={(e) => {
                   setDragging(true);

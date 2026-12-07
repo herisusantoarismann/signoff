@@ -9,6 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  FileCheck2,
+  Kanban,
+  LayoutPanelLeft,
   MessageSquare,
   MoreHorizontal,
   Share2,
@@ -19,10 +22,17 @@ import {
   type CanvasTool,
   type PendingPinInput,
 } from "@/components/organisms/DesignCanvas";
+import { KanbanBoard } from "@/components/organisms/KanbanBoard";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
 import { SignOffSeal } from "@/components/molecules/SignOffSeal";
 import { PresenceAvatars, type PresenceMember } from "@/components/atoms/PresenceAvatars";
 import { ConnectionBanner, type ConnectionState } from "@/components/atoms/ConnectionBanner";
+import { ContractQuotaBadge } from "@/components/atoms/ContractQuotaBadge";
+import { ChangeOrderBanner } from "@/components/molecules/ChangeOrderBanner";
+import type {
+  ChangeOrderModalTarget,
+  ProposeChangeOrderInput,
+} from "@/components/molecules/ChangeOrderModal";
 
 const BeforeAfterSlider = dynamic(
   () => import("@/components/organisms/BeforeAfterSlider").then((m) => m.BeforeAfterSlider),
@@ -48,9 +58,27 @@ const ConfirmDialog = dynamic(
   () => import("@/components/molecules/ConfirmDialog").then((m) => m.ConfirmDialog),
   { ssr: false }
 );
+const ChangeOrderModal = dynamic(
+  () => import("@/components/molecules/ChangeOrderModal").then((m) => m.ChangeOrderModal),
+  { ssr: false }
+);
+const SignOffCertificateModal = dynamic(
+  () =>
+    import("@/components/molecules/SignOffCertificateModal").then((m) => m.SignOffCertificateModal),
+  { ssr: false }
+);
 import { useToast } from "@/components/providers/ToastProvider";
+import { computeRevisionQuota, formatIdr } from "@/lib/future/contract-quota";
+import { getDictionary, normalizeLocale } from "@/lib/i18n";
+import { confirmNameMatches } from "@/lib/utils/names";
 import { formatDeadlineDate, getDeadlineState } from "@/lib/utils/dates";
-import type { ApprovalSource, PinRecord, PinStatus, ReviewBundle } from "@/lib/domain/types";
+import type {
+  ApprovalSource,
+  PinRecord,
+  PinScopeStatus,
+  PinStatus,
+  ReviewBundle,
+} from "@/lib/domain/types";
 
 interface ReviewWorkspaceProps {
   bundle: ReviewBundle;
@@ -66,6 +94,18 @@ interface ReviewWorkspaceProps {
     skippedByVersion?: Record<string, number>;
   } | void>;
   onChangePinStatus: (pinId: string, status: PinStatus) => Promise<void>;
+  onChangePinScope?: (pinId: string, scopeStatus: PinScopeStatus) => Promise<void>;
+  onTogglePinVote?: (pinId: string) => Promise<void>;
+  onVerifyPinFix?: (
+    pinId: string,
+    decision: "confirmed" | "rejected",
+    comment?: string
+  ) => Promise<void>;
+  onProposeChangeOrder?: (input: ProposeChangeOrderInput) => Promise<void>;
+  onRespondChangeOrder?: (
+    changeOrderId: string,
+    decision: "accepted" | "declined"
+  ) => Promise<void>;
   onDeletePin: (pinId: string) => Promise<void>;
   onAddReply: (pinId: string, body: string) => Promise<void>;
   onEditComment: (commentId: string, body: string) => Promise<void>;
@@ -98,6 +138,11 @@ export function ReviewWorkspace({
   onCreatePin,
   onSubmitDrafts,
   onChangePinStatus,
+  onChangePinScope,
+  onTogglePinVote,
+  onVerifyPinFix,
+  onProposeChangeOrder,
+  onRespondChangeOrder,
   onDeletePin,
   onAddReply,
   onEditComment,
@@ -141,12 +186,14 @@ export function ReviewWorkspace({
   const [selectedPinId, setSelectedPinId] = useState<string | null>(initialPinId ?? null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [tool, setTool] = useState<CanvasTool>("pin");
+  const [viewMode, setViewMode] = useState<"canvas" | "kanban">("canvas");
   const [hideResolved, setHideResolved] = useState(false);
   const [peekPrevious, setPeekPrevious] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const [showCompare, setShowCompare] = useState(false);
   const [showWaModal, setShowWaModal] = useState(false);
+  const [showCertificateModal, setShowCertificateModal] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [showRecordAccModal, setShowRecordAccModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -155,6 +202,7 @@ export function ReviewWorkspace({
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [renamingFrameId, setRenamingFrameId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [changeOrderTarget, setChangeOrderTarget] = useState<ChangeOrderModalTarget | null>(null);
 
   // Previous version matching frame for "Intip Pin v1"
   const previousVersion = activeVersion
@@ -181,12 +229,19 @@ export function ReviewWorkspace({
     [bundle.pins, versionFrameIds]
   );
 
+  const quotaSummary = useMemo(
+    () => computeRevisionQuota(bundle.project.contract_config, sortedVersions),
+    [bundle.project.contract_config, sortedVersions]
+  );
+  const quotaLockedForClient = !isOwner && quotaSummary.isExhausted;
+
   const draftCount = bundle.pins.filter((p) => p.submitted_at === null).length;
   const isArchived = Boolean(bundle.project.archived_at);
   const isOlderVersion = Boolean(
     activeVersion && latestVersion && activeVersion.id !== latestVersion.id
   );
-  const locked = isArchived || isOlderVersion || activeVersion?.status === "approved";
+  const locked =
+    isArchived || isOlderVersion || activeVersion?.status === "approved" || quotaLockedForClient;
 
   // Keep selected frame valid when switching versions
   useEffect(() => {
@@ -240,6 +295,12 @@ export function ReviewWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [locked, framePins, selectedPinId, isOwner, onChangePinStatus]);
 
+  const projectLocale = normalizeLocale(bundle.project.locale);
+  const dict = getDictionary(projectLocale);
+  const designatedApprover = bundle.project.final_approver_name?.trim() || null;
+  const canViewerApprove =
+    !designatedApprover || confirmNameMatches(bundle.actor.name, designatedApprover);
+
   const deadlineState = getDeadlineState(bundle.project.review_due_at);
 
   function handleSelectPin(pinId: string) {
@@ -270,6 +331,16 @@ export function ReviewWorkspace({
       icon: <MessageSquare className="h-3.5 w-3.5" />,
       onClick: () => setShowWaModal(true),
     },
+    ...(activeVersion
+      ? [
+          {
+            key: "pdf",
+            label: dict.workspace.exportPdfButton,
+            icon: <FileCheck2 className="h-3.5 w-3.5" />,
+            onClick: () => setShowCertificateModal(true),
+          },
+        ]
+      : []),
     ...(isOwner && onOpenShareModal
       ? [
           {
@@ -345,134 +416,210 @@ export function ReviewWorkspace({
       <ConnectionBanner state={connectionState} />
 
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#111827] px-3 py-2 sm:px-4 sm:py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
-          <Link
-            href={mode === "owner" ? "/dashboard" : "/"}
-            aria-label="Kembali"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded p-1 hover:bg-slate-800 sm:min-h-[36px] sm:min-w-0"
-          >
-            {mode === "owner" && <ArrowLeft className="h-4 w-4 text-slate-300" />}
-            <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-5 w-5" />
-          </Link>
+      <header className="border-b border-slate-800 bg-[#111827] px-3 py-2 sm:px-4 sm:py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
+            <Link
+              href={mode === "owner" ? "/dashboard" : "/"}
+              aria-label="Kembali"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded p-1 hover:bg-slate-800 sm:min-h-[36px] sm:min-w-0"
+            >
+              {mode === "owner" && <ArrowLeft className="h-4 w-4 text-slate-300" />}
+              <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-5 w-5" />
+            </Link>
 
-          <strong className="max-w-[140px] truncate text-sm font-bold sm:max-w-[220px] lg:max-w-xs">
-            {bundle.project.title}
-          </strong>
+            <strong className="max-w-[140px] truncate text-sm font-bold sm:max-w-[220px] lg:max-w-xs">
+              {bundle.project.title}
+            </strong>
 
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto">
-            {sortedVersions.map((v) => (
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto">
+              {sortedVersions.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setActiveVersionId(v.id)}
+                  aria-pressed={v.id === activeVersion?.id}
+                  aria-label={v.status === "approved" ? `${v.label}, sudah ACC` : v.label}
+                  className={`font-mono-data inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded px-2.5 text-xs font-semibold sm:min-h-[30px] sm:min-w-0 ${
+                    v.id === activeVersion?.id
+                      ? "bg-[#F3F3EF] text-[#141414]"
+                      : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {v.label}
+                  {v.status === "approved" && (
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <PresenceAvatars members={presenceMembers} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Mode tampilan"
+              className="inline-flex items-center rounded border border-slate-700 bg-slate-900 p-0.5 text-[11px] font-semibold"
+            >
               <button
-                key={v.id}
                 type="button"
-                onClick={() => setActiveVersionId(v.id)}
-                aria-pressed={v.id === activeVersion?.id}
-                aria-label={v.status === "approved" ? `${v.label}, sudah ACC` : v.label}
-                className={`font-mono-data inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded px-2.5 text-xs font-semibold sm:min-h-[30px] sm:min-w-0 ${
-                  v.id === activeVersion?.id
+                aria-pressed={viewMode === "canvas"}
+                onClick={() => setViewMode("canvas")}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 ${
+                  viewMode === "canvas"
                     ? "bg-[#F3F3EF] text-[#141414]"
-                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                    : "text-slate-300 hover:text-white"
                 }`}
               >
-                {v.label}
-                {v.status === "approved" && (
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                )}
+                <LayoutPanelLeft className="h-3 w-3" aria-hidden="true" />
+                <span>{dict.workspace.canvasMode}</span>
               </button>
-            ))}
-          </div>
-
-          <PresenceAvatars members={presenceMembers} />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Secondary actions: inline on tablet/desktop, behind "⋯" on phones */}
-          <div className="hidden items-center gap-1.5 sm:flex">
-            {secondaryActions.map((a) => (
-              <button
-                key={a.key}
-                type="button"
-                onClick={a.onClick}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
-              >
-                {a.icon}
-                <span>{a.label}</span>
-              </button>
-            ))}
-          </div>
-          {secondaryActions.length > 0 && (
-            <div className="relative sm:hidden">
               <button
                 type="button"
-                aria-label="Aksi lainnya"
-                aria-expanded={moreActionsOpen}
-                onClick={() => setMoreActionsOpen((v) => !v)}
-                className="inline-flex h-11 w-11 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200"
+                aria-pressed={viewMode === "kanban"}
+                onClick={() => setViewMode("kanban")}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 ${
+                  viewMode === "kanban"
+                    ? "bg-[#F3F3EF] text-[#141414]"
+                    : "text-slate-300 hover:text-white"
+                }`}
               >
-                <MoreHorizontal className="h-4 w-4" />
+                <Kanban className="h-3 w-3" aria-hidden="true" />
+                <span>{dict.workspace.kanbanMode}</span>
               </button>
-              {moreActionsOpen && (
-                <div
-                  role="menu"
-                  className="absolute top-12 left-0 z-50 w-56 overflow-hidden rounded-lg border border-slate-700 bg-[#1E293B] py-1 shadow-2xl"
-                >
-                  {secondaryActions.map((a) => (
-                    <button
-                      key={a.key}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreActionsOpen(false);
-                        a.onClick();
-                      }}
-                      className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm font-semibold text-slate-100 hover:bg-slate-700"
-                    >
-                      {a.icon}
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
-          )}
 
-          {isOwner ? (
-            <>
-              {onOpenUploadModal && !isArchived && (
+            {/* Secondary actions: inline on tablet/desktop, behind "⋯" on phones */}
+            <div className="hidden items-center gap-1.5 sm:flex">
+              {secondaryActions.map((a) => (
+                <button
+                  key={a.key}
+                  type="button"
+                  onClick={a.onClick}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
+                >
+                  {a.icon}
+                  <span>{a.label}</span>
+                </button>
+              ))}
+            </div>
+            {secondaryActions.length > 0 && (
+              <div className="relative sm:hidden">
                 <button
                   type="button"
-                  onClick={onOpenUploadModal}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-[#F3F3EF] px-3 text-xs font-bold text-[#141414] hover:bg-white sm:min-h-[34px]"
+                  aria-label="Aksi lainnya"
+                  aria-expanded={moreActionsOpen}
+                  onClick={() => setMoreActionsOpen((v) => !v)}
+                  className="inline-flex h-11 w-11 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Upload versi baru</span>
+                  <MoreHorizontal className="h-4 w-4" />
                 </button>
-              )}
-            </>
-          ) : (
-            !isOlderVersion &&
-            !isArchived &&
-            activeVersion &&
-            (activeVersion.status === "approved" ? (
-              // A state, not an action: the seal below carries the record.
-              <span className="inline-flex min-h-[34px] items-center gap-1.5 px-1 text-xs font-semibold text-slate-200">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#10B981]" />
-                Sudah ACC
-              </span>
+                {moreActionsOpen && (
+                  <div
+                    role="menu"
+                    className="absolute top-12 left-0 z-50 w-56 overflow-hidden rounded-lg border border-slate-700 bg-[#1E293B] py-1 shadow-2xl"
+                  >
+                    {secondaryActions.map((a) => (
+                      <button
+                        key={a.key}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          a.onClick();
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm font-semibold text-slate-100 hover:bg-slate-700"
+                      >
+                        {a.icon}
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isOwner ? (
+              <>
+                {onOpenUploadModal && !isArchived && (
+                  <button
+                    type="button"
+                    onClick={onOpenUploadModal}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-[#F3F3EF] px-3 text-xs font-bold text-[#141414] hover:bg-white sm:min-h-[34px]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Upload versi baru</span>
+                  </button>
+                )}
+              </>
             ) : (
-              // Phones get this action in the bottom bar (thumb reach); see peekAction below.
-              <button
-                type="button"
-                disabled={activeVersion.status !== "in_review"}
-                onClick={() => setShowApproveModal(true)}
-                className="hidden min-h-[36px] items-center gap-1.5 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414] transition hover:bg-white disabled:opacity-40 md:inline-flex"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                Approve {activeVersion.label}
-              </button>
-            ))
-          )}
+              !isOlderVersion &&
+              !isArchived &&
+              activeVersion &&
+              (activeVersion.status === "approved" ? (
+                // A state, not an action: the seal below carries the record.
+                <span className="inline-flex min-h-[34px] items-center gap-1.5 px-1 text-xs font-semibold text-slate-200">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#10B981]" />
+                  Sudah ACC
+                </span>
+              ) : (
+                // Phones get this action in the bottom bar (thumb reach); see peekAction below.
+                <div className="hidden items-center gap-2 md:inline-flex">
+                  {designatedApprover && !canViewerApprove && (
+                    <span
+                      data-testid="designated-approver-pill"
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300"
+                    >
+                      {dict.workspace.designatedApproverPrefix}:{" "}
+                      <strong className="text-white">{designatedApprover}</strong>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    title={!canViewerApprove ? dict.workspace.approverRestrictedHint : undefined}
+                    disabled={activeVersion.status !== "in_review" || !canViewerApprove}
+                    onClick={() => setShowApproveModal(true)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414] transition hover:bg-white disabled:opacity-40"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Approve {activeVersion.label}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
+        {quotaSummary.configured && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5">
+            <ContractQuotaBadge summary={quotaSummary} variant="dark" />
+            <div className="flex flex-wrap items-center gap-2">
+              {quotaSummary.extraRoundPriceIdr !== null && quotaSummary.includedRounds !== null && (
+                <span className="font-mono-data text-[11px] text-slate-400">
+                  Tambahan revisi: {formatIdr(quotaSummary.extraRoundPriceIdr)}/ronde
+                </span>
+              )}
+              {isOwner &&
+                !isArchived &&
+                onProposeChangeOrder &&
+                quotaSummary.includedRounds !== null && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChangeOrderTarget({
+                        kind: "extra_round",
+                        defaultAmountIdr: quotaSummary.extraRoundPriceIdr,
+                      })
+                    }
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:border-slate-500 hover:text-white"
+                  >
+                    + Tambah Putaran Revisi
+                  </button>
+                )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Banners */}
@@ -531,6 +678,34 @@ export function ReviewWorkspace({
         </div>
       )}
 
+      {quotaLockedForClient &&
+        !isArchived &&
+        !isOlderVersion &&
+        activeVersion?.status !== "approved" && (
+          <div
+            data-testid="quota-exhausted-banner"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-950/70 px-4 py-2 text-xs text-amber-100"
+          >
+            <span>
+              Kuota revisi kontrak sudah habis (0 / {quotaSummary.includedRounds}). Penambahan pin
+              baru dikunci — kamu tetap bisa membalas pin yang ada atau klik{" "}
+              <strong className="font-semibold text-white">
+                Approve {activeVersion?.label ?? ""}
+              </strong>{" "}
+              jika desain sudah sesuai.
+              {quotaSummary.extraRoundPriceIdr !== null &&
+                ` Tambahan putaran revisi: ${formatIdr(quotaSummary.extraRoundPriceIdr)}/ronde.`}
+            </span>
+          </div>
+        )}
+
+      <ChangeOrderBanner
+        changeOrders={bundle.changeOrders ?? []}
+        actorRole={bundle.actor.role}
+        isArchived={isArchived}
+        onRespond={onRespondChangeOrder}
+      />
+
       {activeVersion?.status === "approved" && (
         <SignOffSeal
           version={activeVersion}
@@ -545,6 +720,7 @@ export function ReviewWorkspace({
             showToast({ message: "Bukti ACC disalin. Tempel di WhatsApp.", tone: "success" })
           }
           onCopyFailed={() => showToast({ message: "Gagal menyalin. Coba lagi.", tone: "error" })}
+          onOpenCertificate={() => setShowCertificateModal(true)}
         />
       )}
 
@@ -566,221 +742,242 @@ export function ReviewWorkspace({
 
       {/* Main Split Area */}
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
-          {/* Frame Rail: top horizontal strip on mobile/tablet, left column on desktop (lg+) */}
-          {versionFrames.length > 0 && (
-            <aside
-              aria-label="Daftar frame"
-              className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-800 bg-[#131C2E] p-2 sm:p-2.5 lg:w-44 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0"
-            >
-              <div className="hidden items-center justify-between px-1 text-[11px] font-semibold text-slate-400 lg:flex">
-                <span>FRAMES ({activeVersion?.label})</span>
-                {isOwner &&
-                  activeVersion &&
-                  activeVersion.status !== "approved" &&
-                  onSwitchVersionStatus && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSwitchVersionStatus(
-                          activeVersion.id,
-                          activeVersion.status === "changes_requested"
-                            ? "in_review"
-                            : "changes_requested"
-                        )
-                      }
-                      className="min-h-[28px] rounded border border-slate-600 px-2 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
-                    >
-                      {activeVersion.status === "changes_requested"
-                        ? "Kembali ke review"
-                        : "Minta revisi"}
-                    </button>
-                  )}
-              </div>
-              {versionFrames.map((fr, idx) => {
-                const openCount = bundle.pins.filter(
-                  (p) => p.frame_id === fr.id && p.submitted_at !== null && p.status === "open"
-                ).length;
-                const isActive = fr.id === activeFrame?.id;
-                const canManage = isOwner && Boolean(activeVersion) && isActive;
-                const move = (delta: number) => {
-                  if (!activeVersion || !onReorderFrames) return;
-                  const ids = versionFrames.map((f) => f.id);
-                  const target = idx + delta;
-                  if (target < 0 || target >= ids.length) return;
-                  [ids[idx], ids[target]] = [ids[target], ids[idx]];
-                  void onReorderFrames(activeVersion.id, ids);
-                };
-                return (
-                  <div
-                    key={fr.id}
-                    className={`w-32 shrink-0 rounded border p-1.5 transition sm:w-36 lg:w-full ${
-                      isActive
-                        ? "border-[#F3F3EF] bg-[#1E293B]"
-                        : "border-slate-800 bg-slate-900 hover:border-slate-600"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      aria-current={isActive ? "true" : undefined}
-                      onClick={() => setActiveFrameId(fr.id)}
-                      className="block w-full text-left"
-                    >
-                      <img
-                        // Small preview when available: a phone on mobile data should not download
-                        // every full-size frame (up to 10 MB each) just to show the rail.
-                        src={fr.thumb_url || fr.signed_url || fr.image_path}
-                        loading="lazy"
-                        decoding="async"
-                        alt=""
-                        className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
-                      />
-                      {renamingFrameId !== fr.id && (
-                        <>
-                          <span className="block truncate text-[11px] font-semibold text-slate-100">
-                            {fr.title}
-                          </span>
-                          <span className="font-mono-data block text-[11px] text-slate-400">
-                            {openCount} open
-                          </span>
-                        </>
-                      )}
-                    </button>
-
-                    {renamingFrameId === fr.id && activeVersion && onRenameFrame && (
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          const next = renameDraft.trim();
-                          if (next && next !== fr.title) {
-                            await onRenameFrame(activeVersion.id, fr.id, next.slice(0, 120));
-                          }
-                          setRenamingFrameId(null);
-                        }}
-                        className="mt-1 flex flex-col gap-1"
+        {viewMode === "kanban" ? (
+          <KanbanBoard
+            pins={versionPins}
+            frames={versionFrames}
+            actorRole={bundle.actor.role}
+            locked={locked}
+            locale={projectLocale}
+            onSelectPinInCanvas={(frameId, pinId) => {
+              setActiveFrameId(frameId);
+              setSelectedPinId(pinId);
+              setViewMode("canvas");
+              setFocusTrigger((n) => n + 1);
+            }}
+            onChangePinStatus={onChangePinStatus}
+            onTogglePinVote={onTogglePinVote}
+          />
+        ) : (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
+            {/* Frame Rail: top horizontal strip on mobile/tablet, left column on desktop (lg+) */}
+            {versionFrames.length > 0 && (
+              <aside
+                aria-label="Daftar frame"
+                className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-800 bg-[#131C2E] p-2 sm:p-2.5 lg:w-44 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0"
+              >
+                <div className="hidden items-center justify-between px-1 text-[11px] font-semibold text-slate-400 lg:flex">
+                  <span>FRAMES ({activeVersion?.label})</span>
+                  {isOwner &&
+                    activeVersion &&
+                    activeVersion.status !== "approved" &&
+                    onSwitchVersionStatus && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSwitchVersionStatus(
+                            activeVersion.id,
+                            activeVersion.status === "changes_requested"
+                              ? "in_review"
+                              : "changes_requested"
+                          )
+                        }
+                        className="min-h-[28px] rounded border border-slate-600 px-2 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
                       >
-                        <input
-                          autoFocus
-                          aria-label="Nama frame"
-                          value={renameDraft}
-                          maxLength={120}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") setRenamingFrameId(null);
-                          }}
-                          className="w-full rounded border border-slate-500 bg-slate-950 px-1.5 py-1 text-[11px] text-white focus:border-white focus:outline-none"
-                        />
-                        <div className="flex gap-1">
-                          <button
-                            type="submit"
-                            className="min-h-[28px] flex-1 rounded bg-[#F3F3EF] text-[11px] font-semibold text-[#141414]"
-                          >
-                            Simpan
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRenamingFrameId(null)}
-                            className="min-h-[28px] flex-1 rounded border border-slate-600 text-[11px] font-semibold text-slate-200"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      </form>
+                        {activeVersion.status === "changes_requested"
+                          ? "Kembali ke review"
+                          : "Minta revisi"}
+                      </button>
                     )}
-
-                    {canManage && renamingFrameId !== fr.id && (
-                      <div className="mt-1 flex items-center gap-1">
-                        {onRenameFrame && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRenameDraft(fr.title);
-                              setRenamingFrameId(fr.id);
-                            }}
-                            className="min-h-[28px] flex-1 rounded border border-slate-600 px-1 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
-                          >
-                            Ubah nama
-                          </button>
-                        )}
-                        {onReorderFrames && versionFrames.length > 1 && (
+                </div>
+                {versionFrames.map((fr, idx) => {
+                  const openCount = bundle.pins.filter(
+                    (p) => p.frame_id === fr.id && p.submitted_at !== null && p.status === "open"
+                  ).length;
+                  const isActive = fr.id === activeFrame?.id;
+                  const canManage = isOwner && Boolean(activeVersion) && isActive;
+                  const move = (delta: number) => {
+                    if (!activeVersion || !onReorderFrames) return;
+                    const ids = versionFrames.map((f) => f.id);
+                    const target = idx + delta;
+                    if (target < 0 || target >= ids.length) return;
+                    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+                    void onReorderFrames(activeVersion.id, ids);
+                  };
+                  return (
+                    <div
+                      key={fr.id}
+                      className={`w-32 shrink-0 rounded border p-1.5 transition sm:w-36 lg:w-full ${
+                        isActive
+                          ? "border-[#F3F3EF] bg-[#1E293B]"
+                          : "border-slate-800 bg-slate-900 hover:border-slate-600"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-current={isActive ? "true" : undefined}
+                        onClick={() => setActiveFrameId(fr.id)}
+                        className="block w-full text-left"
+                      >
+                        <img
+                          // Small preview when available: a phone on mobile data should not download
+                          // every full-size frame (up to 10 MB each) just to show the rail.
+                          src={fr.thumb_url || fr.signed_url || fr.image_path}
+                          loading="lazy"
+                          decoding="async"
+                          alt=""
+                          className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
+                        />
+                        {renamingFrameId !== fr.id && (
                           <>
-                            <button
-                              type="button"
-                              aria-label={`Pindahkan ${fr.title} lebih awal`}
-                              disabled={idx === 0}
-                              onClick={() => move(-1)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
-                            >
-                              <ChevronLeft
-                                className="h-3.5 w-3.5 lg:rotate-90"
-                                aria-hidden="true"
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Pindahkan ${fr.title} lebih akhir`}
-                              disabled={idx === versionFrames.length - 1}
-                              onClick={() => move(1)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
-                            >
-                              <ChevronRight
-                                className="h-3.5 w-3.5 lg:rotate-90"
-                                aria-hidden="true"
-                              />
-                            </button>
+                            <span className="block truncate text-[11px] font-semibold text-slate-100">
+                              {fr.title}
+                            </span>
+                            <span className="font-mono-data block text-[11px] text-slate-400">
+                              {openCount} open
+                            </span>
                           </>
                         )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </aside>
-          )}
+                      </button>
 
-          {/* Canvas */}
-          {versionFrames.length === 0 && isOwner && onOpenUploadModal ? (
-            <div className="canvas-grid-bg flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <h2 className="text-lg font-bold text-white">Belum ada desain diunggah</h2>
-              <p className="mt-1 max-w-sm text-sm text-slate-300">
-                Unggah screenshot atau mockup PNG/JPG/WebP (bisa drag-drop atau Ctrl+V) untuk mulai
-                menerima feedback.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenUploadModal}
-                className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414]"
-              >
-                <Upload className="h-4 w-4" /> Upload versi pertama (v1)
-              </button>
-            </div>
-          ) : (
-            <DesignCanvas
-              frame={activeFrame}
-              pins={framePins}
-              ghostPins={ghostPins}
-              selectedPinId={selectedPinId}
-              locked={locked}
-              lockedReason={isOwner ? "Langsung tayang" : "Disimpan ke Draft"}
-              tool={tool}
-              onToolChange={setTool}
-              hideResolved={hideResolved}
-              onToggleHideResolved={() => setHideResolved((v) => !v)}
-              peekPreviousPins={peekPrevious}
-              canPeekPrevious={Boolean(previousMatchingFrame)}
-              onTogglePeekPrevious={() => setPeekPrevious((v) => !v)}
-              onSelectPin={handleSelectPin}
-              onCreatePin={async (input) => {
-                if (!activeFrame) return;
-                const created = await onCreatePin(activeFrame.id, input);
-                if (created) {
-                  setSelectedPinId(created.id);
-                }
-              }}
-              focusTrigger={focusTrigger}
-            />
-          )}
-        </div>
+                      {renamingFrameId === fr.id && activeVersion && onRenameFrame && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const next = renameDraft.trim();
+                            if (next && next !== fr.title) {
+                              await onRenameFrame(activeVersion.id, fr.id, next.slice(0, 120));
+                            }
+                            setRenamingFrameId(null);
+                          }}
+                          className="mt-1 flex flex-col gap-1"
+                        >
+                          <input
+                            autoFocus
+                            aria-label="Nama frame"
+                            value={renameDraft}
+                            maxLength={120}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setRenamingFrameId(null);
+                            }}
+                            className="w-full rounded border border-slate-500 bg-slate-950 px-1.5 py-1 text-[11px] text-white focus:border-white focus:outline-none"
+                          />
+                          <div className="flex gap-1">
+                            <button
+                              type="submit"
+                              className="min-h-[28px] flex-1 rounded bg-[#F3F3EF] text-[11px] font-semibold text-[#141414]"
+                            >
+                              Simpan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRenamingFrameId(null)}
+                              className="min-h-[28px] flex-1 rounded border border-slate-600 text-[11px] font-semibold text-slate-200"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {canManage && renamingFrameId !== fr.id && (
+                        <div className="mt-1 flex items-center gap-1">
+                          {onRenameFrame && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenameDraft(fr.title);
+                                setRenamingFrameId(fr.id);
+                              }}
+                              className="min-h-[28px] flex-1 rounded border border-slate-600 px-1 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
+                            >
+                              Ubah nama
+                            </button>
+                          )}
+                          {onReorderFrames && versionFrames.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`Pindahkan ${fr.title} lebih awal`}
+                                disabled={idx === 0}
+                                onClick={() => move(-1)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
+                              >
+                                <ChevronLeft
+                                  className="h-3.5 w-3.5 lg:rotate-90"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Pindahkan ${fr.title} lebih akhir`}
+                                disabled={idx === versionFrames.length - 1}
+                                onClick={() => move(1)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 text-slate-200 disabled:opacity-30"
+                              >
+                                <ChevronRight
+                                  className="h-3.5 w-3.5 lg:rotate-90"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </aside>
+            )}
+
+            {/* Canvas */}
+            {versionFrames.length === 0 && isOwner && onOpenUploadModal ? (
+              <div className="canvas-grid-bg flex flex-1 flex-col items-center justify-center p-8 text-center">
+                <h2 className="text-lg font-bold text-white">Belum ada desain diunggah</h2>
+                <p className="mt-1 max-w-sm text-sm text-slate-300">
+                  Unggah screenshot atau mockup PNG/JPG/WebP (bisa drag-drop atau Ctrl+V) untuk
+                  mulai menerima feedback.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenUploadModal}
+                  className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded bg-[#F3F3EF] px-4 text-sm font-bold text-[#141414]"
+                >
+                  <Upload className="h-4 w-4" /> Upload versi pertama (v1)
+                </button>
+              </div>
+            ) : (
+              <DesignCanvas
+                frame={activeFrame}
+                pins={framePins}
+                ghostPins={ghostPins}
+                selectedPinId={selectedPinId}
+                locked={locked}
+                lockedReason={isOwner ? "Langsung tayang" : "Disimpan ke Draft"}
+                tool={tool}
+                onToolChange={setTool}
+                hideResolved={hideResolved}
+                onToggleHideResolved={() => setHideResolved((v) => !v)}
+                peekPreviousPins={peekPrevious}
+                canPeekPrevious={Boolean(previousMatchingFrame)}
+                onTogglePeekPrevious={() => setPeekPrevious((v) => !v)}
+                onSelectPin={handleSelectPin}
+                actorRole={bundle.actor.role}
+                locale={projectLocale}
+                onVerifyPinFix={onVerifyPinFix}
+                onCreatePin={async (input) => {
+                  if (!activeFrame) return;
+                  const created = await onCreatePin(activeFrame.id, input);
+                  if (created) {
+                    setSelectedPinId(created.id);
+                  }
+                }}
+                focusTrigger={focusTrigger}
+              />
+            )}
+          </div>
+        )}
 
         {/* Thread Sidebar & Mobile Bottom Sheet */}
         <ThreadSidebar
@@ -795,6 +992,14 @@ export function ReviewWorkspace({
           onSelectPin={handleSelectPin}
           onCopyPinLink={handleCopyPinLink}
           onChangePinStatus={onChangePinStatus}
+          onChangePinScope={onChangePinScope}
+          onTogglePinVote={onTogglePinVote}
+          onOpenProposeChangeOrder={
+            isOwner && onProposeChangeOrder
+              ? (pin) => setChangeOrderTarget({ kind: "out_of_scope_pin", pin })
+              : undefined
+          }
+          changeOrders={bundle.changeOrders ?? []}
           onDeletePin={(pinId) => {
             const target = framePins.find((p) => p.id === pinId);
             if (target && target.submitted_at === null) {
@@ -837,7 +1042,25 @@ export function ReviewWorkspace({
           versions={sortedVersions}
           frames={bundle.frames}
           initialFrameTitle={activeFrame?.title}
+          locale={projectLocale}
           onClose={() => setShowCompare(false)}
+        />
+      )}
+
+      {showCertificateModal && (
+        <SignOffCertificateModal
+          open={showCertificateModal}
+          projectTitle={bundle.project.title}
+          studioName={bundle.project.studio_name}
+          clientName={bundle.project.client_name}
+          locale={projectLocale}
+          contractConfig={bundle.project.contract_config}
+          versions={sortedVersions}
+          activeVersion={activeVersion}
+          frames={bundle.frames}
+          pins={bundle.pins}
+          changeOrders={bundle.changeOrders ?? []}
+          onClose={() => setShowCertificateModal(false)}
         />
       )}
 
@@ -941,6 +1164,27 @@ export function ReviewWorkspace({
           open={showShortcuts}
           isOwner={isOwner}
           onClose={() => setShowShortcuts(false)}
+        />
+      )}
+
+      {changeOrderTarget && onProposeChangeOrder && (
+        <ChangeOrderModal
+          open={Boolean(changeOrderTarget)}
+          target={changeOrderTarget}
+          busy={busyAction}
+          onClose={() => setChangeOrderTarget(null)}
+          onConfirm={async (input) => {
+            setBusyAction(true);
+            try {
+              await onProposeChangeOrder(input);
+              setChangeOrderTarget(null);
+              showToast({ message: "Pengajuan biaya tambahan dikirim ke klien.", tone: "success" });
+            } catch {
+              // Page already toasted the error; keep modal open so user doesn't lose input.
+            } finally {
+              setBusyAction(false);
+            }
+          }}
         />
       )}
     </div>

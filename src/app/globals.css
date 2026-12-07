@@ -47,3 +47,18 @@ body {
     animation-duration: 0.001ms !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #signoff-print-certificate,
+  #signoff-print-certificate * {
+    visibility: visible;
+  }
+  #signoff-print-certificate {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+}

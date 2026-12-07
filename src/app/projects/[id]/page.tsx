@@ -7,6 +7,13 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Archive, ArchiveRestore, Settings, Trash2, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
 import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
+import {
+  ContractConfigFields,
+  EMPTY_CONTRACT_DRAFT,
+  parseContractConfigDraft,
+  toContractConfigDraft,
+  type ContractConfigDraft,
+} from "@/components/molecules/ContractConfigFields";
 
 const SharePanel = dynamic(
   () => import("@/components/molecules/SharePanel").then((m) => m.SharePanel),
@@ -33,10 +40,13 @@ import { formatIndonesianDateTime, formatRelativeTime } from "@/lib/utils/dates"
 import { describeActivity } from "@/lib/utils/activity";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
+import type { ProposeChangeOrderInput } from "@/components/molecules/ChangeOrderModal";
 import type {
   ApprovalSource,
+  ChangeOrderRecord,
   PinCommentRecord,
   PinRecord,
+  PinScopeStatus,
   PinStatus,
   ReviewBundle,
 } from "@/lib/domain/types";
@@ -69,6 +79,11 @@ function OwnerWorkspaceInner() {
   const [editTitle, setEditTitle] = useState("");
   const [editClientName, setEditClientName] = useState("");
   const [editDueAt, setEditDueAt] = useState("");
+  const [editFinalApprover, setEditFinalApprover] = useState("");
+  const [editLocale, setEditLocale] = useState<"id" | "en">("id");
+  const [editContractDraft, setEditContractDraft] = useState<ContractConfigDraft>({
+    ...EMPTY_CONTRACT_DRAFT,
+  });
   const settingsTrapRef = useFocusTrap<HTMLDivElement>(settingsOpen, () => setSettingsOpen(false));
   const activityTrapRef = useFocusTrap<HTMLElement>(activityOpen, () => setActivityOpen(false));
 
@@ -94,6 +109,9 @@ function OwnerWorkspaceInner() {
       setEditTitle(data.project.title);
       setEditClientName(data.project.client_name ?? "");
       setEditDueAt(data.project.review_due_at ? data.project.review_due_at.slice(0, 10) : "");
+      setEditFinalApprover(data.project.final_approver_name ?? "");
+      setEditLocale(data.project.locale === "en" ? "en" : "id");
+      setEditContractDraft(toContractConfigDraft(data.project.contract_config));
 
       void fetch(`/api/projects/${projectId}/seen`, { method: "POST" }).catch(() => undefined);
     } catch (err) {
@@ -233,6 +251,106 @@ function OwnerWorkspaceInner() {
         message: err instanceof Error ? err.message : "Gagal mengubah status pin.",
         tone: "error",
       });
+    }
+  }
+
+  async function handleTogglePinVote(pinId: string) {
+    if (!bundle) return;
+    try {
+      const data = await apiMutate<{ vote_count: number; viewer_has_voted: boolean }>(
+        `/api/review/${bundle.project.share_token}/pins/${pinId}/vote`,
+        { method: "POST" }
+      );
+      setBundle((prev) =>
+        prev
+          ? {
+              ...prev,
+              pins: prev.pins.map((p) =>
+                p.id === pinId
+                  ? {
+                      ...p,
+                      vote_count: data.vote_count,
+                      viewer_has_voted: data.viewer_has_voted,
+                    }
+                  : p
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal memberi vote pin.",
+        tone: "error",
+      });
+    }
+  }
+
+  async function handleChangePinScope(pinId: string, scopeStatus: PinScopeStatus) {
+    if (!bundle) return;
+    try {
+      const data = await apiMutate<{ pin: PinRecord }>(
+        `/api/review/${bundle.project.share_token}/pins/${pinId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope_status: scopeStatus }),
+        }
+      );
+      setBundle((prev) =>
+        prev
+          ? {
+              ...prev,
+              pins: prev.pins.map((p) =>
+                p.id === pinId ? { ...p, scope_status: data.pin.scope_status } : p
+              ),
+            }
+          : prev
+      );
+      showToast({
+        message:
+          scopeStatus === "out_of_scope"
+            ? "Pin ditandai Out of Scope."
+            : "Pin dikembalikan ke dalam scope.",
+        tone: "info",
+      });
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal mengubah status scope pin.",
+        tone: "error",
+      });
+    }
+  }
+
+  async function handleProposeChangeOrder(input: ProposeChangeOrderInput) {
+    try {
+      const data = await apiMutate<{ changeOrder: ChangeOrderRecord; pin?: PinRecord }>(
+        `/api/projects/${projectId}/change-orders`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        }
+      );
+      setBundle((prev) =>
+        prev
+          ? {
+              ...prev,
+              changeOrders: [
+                data.changeOrder,
+                ...(prev.changeOrders ?? []).filter((c) => c.id !== data.changeOrder.id),
+              ],
+              pins: data.pin
+                ? prev.pins.map((p) => (p.id === data.pin!.id ? { ...p, ...data.pin } : p))
+                : prev.pins,
+            }
+          : prev
+      );
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal mengajukan biaya tambahan.",
+        tone: "error",
+      });
+      throw err;
     }
   }
 
@@ -544,6 +662,16 @@ function OwnerWorkspaceInner() {
   async function handleSaveProjectSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!editTitle.trim()) return;
+    const parsedContract = parseContractConfigDraft(editContractDraft);
+    if (parsedContract.error) {
+      showToast({ message: parsedContract.error, tone: "error" });
+      return;
+    }
+    const shouldIncludeContract =
+      parsedContract.value !== null || Boolean(bundle?.project.contract_config);
+    const shouldIncludeApprover =
+      Boolean(editFinalApprover.trim()) || Boolean(bundle?.project.final_approver_name);
+    const shouldIncludeLocale = editLocale !== (bundle?.project.locale ?? "id");
     setBusySettings(true);
     try {
       await apiMutate(`/api/projects/${projectId}`, {
@@ -553,6 +681,11 @@ function OwnerWorkspaceInner() {
           title: editTitle.trim(),
           client_name: editClientName.trim() || null,
           review_due_at: editDueAt ? new Date(`${editDueAt}T23:59:59`).toISOString() : null,
+          ...(shouldIncludeApprover
+            ? { final_approver_name: editFinalApprover.trim() || null }
+            : {}),
+          ...(shouldIncludeLocale ? { locale: editLocale } : {}),
+          ...(shouldIncludeContract ? { contract_config: parsedContract.value } : {}),
         }),
       });
       setBundle((prev) =>
@@ -564,6 +697,9 @@ function OwnerWorkspaceInner() {
                 title: editTitle.trim(),
                 client_name: editClientName.trim() || null,
                 review_due_at: editDueAt ? new Date(`${editDueAt}T23:59:59`).toISOString() : null,
+                final_approver_name: editFinalApprover.trim() || null,
+                locale: editLocale,
+                contract_config: parsedContract.value,
               },
             }
           : prev
@@ -704,6 +840,9 @@ function OwnerWorkspaceInner() {
             setEditDueAt(
               bundle.project.review_due_at ? bundle.project.review_due_at.slice(0, 10) : ""
             );
+            setEditFinalApprover(bundle.project.final_approver_name ?? "");
+            setEditLocale(bundle.project.locale === "en" ? "en" : "id");
+            setEditContractDraft(toContractConfigDraft(bundle.project.contract_config));
             setSettingsOpen(true);
           }}
           className="inline-flex items-center gap-1 rounded px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -726,6 +865,9 @@ function OwnerWorkspaceInner() {
         onDismissNewVersionBanner={() => setLatestBroadcastLabel(null)}
         onCreatePin={handleCreatePin}
         onChangePinStatus={handleChangePinStatus}
+        onChangePinScope={handleChangePinScope}
+        onTogglePinVote={handleTogglePinVote}
+        onProposeChangeOrder={handleProposeChangeOrder}
         onDeletePin={handleDeletePin}
         onAddReply={handleAddReply}
         onEditComment={handleEditComment}
@@ -777,7 +919,7 @@ function OwnerWorkspaceInner() {
             ref={settingsTrapRef}
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[#C9C9C0] bg-white p-5 text-[#141414] shadow-xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold">Pengaturan Proyek</h2>
@@ -818,6 +960,42 @@ function OwnerWorkspaceInner() {
                   className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
                 />
               </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="settings-final-approver" className="block text-xs font-semibold">
+                    PIC ACC Final (opsional)
+                  </label>
+                  <input
+                    id="settings-final-approver"
+                    maxLength={80}
+                    value={editFinalApprover}
+                    onChange={(e) => setEditFinalApprover(e.target.value)}
+                    placeholder="Semua tamu jika kosong"
+                    className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-project-locale" className="block text-xs font-semibold">
+                    Bahasa Ruang Review
+                  </label>
+                  <select
+                    id="settings-project-locale"
+                    value={editLocale}
+                    onChange={(e) => setEditLocale(e.target.value === "en" ? "en" : "id")}
+                    className="mt-1 min-h-[40px] w-full rounded border border-[#C9C9C0] bg-white px-2.5 text-sm"
+                  >
+                    <option value="id">Bahasa Indonesia</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+              </div>
+
+              <ContractConfigFields
+                value={editContractDraft}
+                onChange={setEditContractDraft}
+                defaultExpanded={Boolean(bundle.project.contract_config)}
+              />
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

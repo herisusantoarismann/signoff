@@ -22,12 +22,14 @@ import {
 import {
   PIN_CATEGORY_LABELS,
   PIN_STATUS_LABELS,
+  type ActorRole,
   type ClientMetaSnapshot,
   type DesignFrameRecord,
   type PinCategory,
   type PinKind,
   type PinRecord,
 } from "@/lib/domain/types";
+import { getDictionary, type AppLocale } from "@/lib/i18n";
 
 export type CanvasTool = "pin" | "box" | "pan";
 
@@ -58,6 +60,13 @@ interface DesignCanvasProps {
   onTogglePeekPrevious: () => void;
   onSelectPin: (pinId: string) => void;
   onCreatePin: (input: PendingPinInput) => Promise<void> | void;
+  actorRole?: ActorRole;
+  locale?: AppLocale;
+  onVerifyPinFix?: (
+    pinId: string,
+    decision: "confirmed" | "rejected",
+    comment?: string
+  ) => Promise<void> | void;
   focusTrigger?: number;
 }
 
@@ -97,6 +106,9 @@ export function DesignCanvas({
   onTogglePeekPrevious,
   onSelectPin,
   onCreatePin,
+  actorRole,
+  locale = "id",
+  onVerifyPinFix,
   focusTrigger = 0,
 }: DesignCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -120,6 +132,9 @@ export function DesignCanvas({
 
   const [dragBoxStart, setDragBoxStart] = useState<{ x: number; y: number } | null>(null);
   const [dragBoxCur, setDragBoxCur] = useState<{ x: number; y: number } | null>(null);
+  const [activeGhostPinId, setActiveGhostPinId] = useState<string | null>(null);
+  const [ghostRejectComment, setGhostRejectComment] = useState("");
+  const [verifyingGhostId, setVerifyingGhostId] = useState<string | null>(null);
   const [panDrag, setPanDrag] = useState<{
     startX: number;
     startY: number;
@@ -470,22 +485,124 @@ export function DesignCanvas({
               />
             )}
 
-            {/* Ghost v1 Pins ("Intip Pin v1") */}
+            {/* Ghost v1 Pins ("Intip Pin v1" + Phase 2.4 Client Fix Confirmation) */}
             {imgStatus === "ready" &&
               peekPreviousPins &&
-              ghostPins.map((gp) => (
-                <div
-                  key={`ghost-${gp.id}`}
-                  aria-hidden="true"
-                  style={{
-                    left: `${gp.x_norm * 100}%`,
-                    top: `${gp.y_norm * 100}%`,
-                  }}
-                  className="font-mono-data pointer-events-none absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-dashed border-[#F3F3EF]/75 bg-slate-900/65 text-[10px] font-bold text-[#F3F3EF] opacity-45"
-                >
-                  {gp.pin_number}
-                </div>
-              ))}
+              ghostPins.map((gp) => {
+                const isInteractiveResolved =
+                  actorRole === "client" && Boolean(onVerifyPinFix) && gp.status === "resolved";
+                const isOpenGhost = activeGhostPinId === gp.id;
+                const firstBody = gp.comments.find((c) => !c.deleted_at)?.body ?? "";
+
+                if (!isInteractiveResolved) {
+                  return (
+                    <div
+                      key={`ghost-${gp.id}`}
+                      aria-hidden="true"
+                      style={{
+                        left: `${gp.x_norm * 100}%`,
+                        top: `${gp.y_norm * 100}%`,
+                      }}
+                      className="font-mono-data pointer-events-none absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-dashed border-[#F3F3EF]/75 bg-slate-900/65 text-[10px] font-bold text-[#F3F3EF] opacity-45"
+                    >
+                      {gp.pin_number}
+                    </div>
+                  );
+                }
+
+                const dict = getDictionary(locale);
+                return (
+                  <div
+                    key={`ghost-${gp.id}`}
+                    data-pin-ui="true"
+                    style={{
+                      left: `${gp.x_norm * 100}%`,
+                      top: `${gp.y_norm * 100}%`,
+                    }}
+                    className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveGhostPinId(isOpenGhost ? null : gp.id);
+                        setGhostRejectComment("");
+                      }}
+                      aria-label={`Intip Pin #${gp.pin_number} (${gp.client_verified_at ? dict.workspace.fixVerifiedLabel : dict.workspace.fixConfirmOk})`}
+                      className={`font-mono-data flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-dashed px-1.5 text-[10px] font-bold shadow-md transition ${
+                        gp.client_verified_at
+                          ? "border-[#10B981] bg-[#10B981] text-[#141414]"
+                          : "border-[#F3F3EF] bg-slate-900/90 text-[#F3F3EF] hover:scale-110"
+                      }`}
+                    >
+                      v1 #{gp.pin_number}
+                    </button>
+
+                    {isOpenGhost && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1.5 w-64 rounded-lg border border-[#141414] bg-white p-3 text-xs text-[#141414] shadow-2xl"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="font-mono-data">Pin #{gp.pin_number}</strong>
+                          {gp.client_verified_at && (
+                            <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                              {dict.workspace.fixVerifiedLabel}
+                            </span>
+                          )}
+                        </div>
+                        {firstBody && (
+                          <p className="mt-1 line-clamp-3 text-[#52524E]">{firstBody}</p>
+                        )}
+                        {!gp.client_verified_at && onVerifyPinFix && (
+                          <div className="mt-2.5 space-y-2 border-t border-[#DFDFD8] pt-2">
+                            <input
+                              value={ghostRejectComment}
+                              onChange={(e) => setGhostRejectComment(e.target.value)}
+                              placeholder={dict.workspace.fixRejectPlaceholder}
+                              className="min-h-[32px] w-full rounded border border-[#C9C9C0] px-2 text-xs"
+                            />
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={verifyingGhostId === gp.id}
+                                onClick={async () => {
+                                  setVerifyingGhostId(gp.id);
+                                  try {
+                                    await onVerifyPinFix(gp.id, "confirmed");
+                                    setActiveGhostPinId(null);
+                                  } finally {
+                                    setVerifyingGhostId(null);
+                                  }
+                                }}
+                                className="min-h-[32px] flex-1 rounded bg-[#141414] px-2 font-bold text-[#F3F3EF] disabled:opacity-50"
+                              >
+                                {dict.workspace.fixConfirmOk}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={verifyingGhostId === gp.id}
+                                onClick={async () => {
+                                  setVerifyingGhostId(gp.id);
+                                  try {
+                                    await onVerifyPinFix(gp.id, "rejected", ghostRejectComment);
+                                    setActiveGhostPinId(null);
+                                  } finally {
+                                    setVerifyingGhostId(null);
+                                  }
+                                }}
+                                className="min-h-[32px] flex-1 rounded border border-[#141414] px-2 font-semibold text-[#141414] hover:bg-[#F3F3EF] disabled:opacity-50"
+                              >
+                                {dict.workspace.fixConfirmReject}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
             {/* Active Frame Pins & Area Boxes */}
             {imgStatus === "ready" &&
