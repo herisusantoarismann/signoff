@@ -56,4 +56,27 @@ describe("Supabase Migration & RLS 002 Invariants", () => {
       /CREATE POLICY[\s\S]*?\bTO\s+(anon|public)\b[\s\S]*?\bFOR\s+(ALL|INSERT|UPDATE|DELETE)\b/i
     );
   });
+
+  it("enforces owner SELECT-only RLS and zero anon write policies on 003 and 004 migrations", () => {
+    const m003 = fs.readFileSync(path.join(MIGRATIONS_DIR, "003_change_orders.sql"), "utf8");
+    const m004 = fs.readFileSync(
+      path.join(MIGRATIONS_DIR, "004_phase2_collab_fix_and_locale.sql"),
+      "utf8"
+    );
+
+    expect(m003).toContain("ALTER TABLE public.change_orders ENABLE ROW LEVEL SECURITY");
+    expect(m003).toContain('CREATE POLICY "change_orders_owner_select"');
+    expect(m004).toContain("ALTER TABLE public.pin_votes ENABLE ROW LEVEL SECURITY");
+    expect(m004).toContain('CREATE POLICY "pin_votes_owner_select"');
+    expect(m004).toContain("security_invoker = true");
+
+    for (const sql of [m003, m004]) {
+      const withoutComments = sql.replace(/--.*$/gm, "");
+      expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR ALL\b/i);
+      expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR INSERT\b/i);
+      expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR UPDATE\b/i);
+      expect(withoutComments).not.toMatch(/CREATE POLICY[\s\S]*?\bFOR DELETE\b/i);
+      expect(withoutComments).not.toMatch(/\bTO\s+(anon|public)\b/i);
+    }
+  });
 });
