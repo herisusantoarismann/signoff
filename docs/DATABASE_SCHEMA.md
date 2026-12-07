@@ -9,19 +9,21 @@ All future-extension columns are intentionally included with safe MVP defaults s
 
 ### `projects`
 
-| Column                 | Type                            | Notes                                                                                    |
-| ---------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `id`                   | `uuid` PK (`gen_random_uuid()`) | Project ID                                                                               |
-| `owner_id`             | `uuid` FK → `auth.users(id)`    | Freelancer owner                                                                         |
-| `title`                | `text` NOT NULL                 | Project title                                                                            |
-| `client_name`          | `text`                          | Optional display label                                                                   |
-| `share_token`          | `text` UNIQUE NOT NULL          | Random URL-safe token for `/r/[token]`                                                   |
-| `passcode_hash`        | `text` NULLABLE                 | `scrypt` salt+hash if passcode enabled; NEVER returned to clients                        |
-| `contract_config`      | `jsonb` NULLABLE                | **Phase 2 Hook:** `{ contractAmountIdr, includedRevisionRounds, extraRoundPriceIdr }`    |
-| `review_due_at`        | `timestamptz` NULLABLE          | Optional review deadline shown to clients (informational only)                           |
-| `owner_last_viewed_at` | `timestamptz` NULLABLE          | Updated when the owner opens `/projects/[id]`; powers the New Feedback Badge             |
-| `archived_at`          | `timestamptz` NULLABLE          | Set when archived: hidden from the default dashboard list, review link becomes read-only |
-| `created_at`           | `timestamptz` DEFAULT `now()`   |                                                                                          |
+| Column                 | Type                            | Notes                                                                                     |
+| ---------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `id`                   | `uuid` PK (`gen_random_uuid()`) | Project ID                                                                                |
+| `owner_id`             | `uuid` FK → `auth.users(id)`    | Freelancer owner                                                                          |
+| `title`                | `text` NOT NULL                 | Project title                                                                             |
+| `client_name`          | `text`                          | Optional display label                                                                    |
+| `share_token`          | `text` UNIQUE NOT NULL          | Random URL-safe token for `/r/[token]`                                                    |
+| `passcode_hash`        | `text` NULLABLE                 | `scrypt` salt+hash if passcode enabled; NEVER returned to clients                         |
+| `contract_config`      | `jsonb` NULLABLE                | **Phase 2.1 Active:** `{ contractAmountIdr, includedRevisionRounds, extraRoundPriceIdr }` |
+| `final_approver_name`  | `text` NULLABLE                 | **Phase 2.3 Active:** Optional designated final approver PIC (`1..80` chars)              |
+| `locale`               | `text` NOT NULL DEFAULT `'id'`  | **Phase 2.7 Active:** Client review room language (`'id' \| 'en'`)                        |
+| `review_due_at`        | `timestamptz` NULLABLE          | Optional review deadline shown to clients (informational only)                            |
+| `owner_last_viewed_at` | `timestamptz` NULLABLE          | Updated when the owner opens `/projects/[id]`; powers the New Feedback Badge              |
+| `archived_at`          | `timestamptz` NULLABLE          | Set when archived: hidden from the default dashboard list, review link becomes read-only  |
+| `created_at`           | `timestamptz` DEFAULT `now()`   |                                                                                           |
 
 ### `profiles`
 
@@ -42,7 +44,7 @@ RLS: an owner can read and update only their own row (`auth.uid() = id`). The re
 | `id`                 | `uuid` PK                                    |                                                                                                                         |
 | `project_id`         | `uuid` FK → `projects(id)` ON DELETE CASCADE |                                                                                                                         |
 | `version_number`     | `int` NOT NULL                               | Sequential per project (`1, 2, 3...`)                                                                                   |
-| `round_number`       | `int` NOT NULL DEFAULT `0`                   | **Phase 2 Hook:** Tracks revision round consumption (`v1 = 0`, `v2 = 1`...)                                             |
+| `round_number`       | `int` NOT NULL DEFAULT `0`                   | **Phase 2.1 Active:** Tracks revision round consumption (`v1 = 0`, `v2 = 1`...) for quota checks                        |
 | `label`              | `text` NOT NULL                              | Display label (`'v1'`, `'v2'`, etc.)                                                                                    |
 | `notes`              | `text` DEFAULT `''`                          | Release notes for client                                                                                                |
 | `status`             | `text` NOT NULL DEFAULT `'in_review'`        | `'in_review' \| 'changes_requested' \| 'approved'`                                                                      |
@@ -75,27 +77,29 @@ Constraints: `CHECK (media_type IN ('image','pdf_page','video'))`.
 
 ### `pins`
 
-| Column              | Type                                                   | Notes                                                                                          |
-| ------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `id`                | `uuid` PK                                              |                                                                                                |
-| `frame_id`          | `uuid` FK → `design_frames(id)` ON DELETE CASCADE      |                                                                                                |
-| `project_id`        | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server                                                                    |
-| `pin_number`        | `int` NOT NULL                                         | Sequential per `frame_id` (`1, 2, 3...`), assigned only by `create_pin(...)`                   |
-| `kind`              | `text` NOT NULL DEFAULT `'point'`                      | `'point' \| 'box'`                                                                             |
-| `category`          | `text` NOT NULL DEFAULT `'general'`                    | `'copy' \| 'layout' \| 'visual' \| 'bug' \| 'general'`                                         |
-| `x_norm`            | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
-| `y_norm`            | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
-| `w_norm`            | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
-| `h_norm`            | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
-| `status`            | `text` NOT NULL DEFAULT `'open'`                       | `'open' \| 'in_progress' \| 'resolved'`                                                        |
-| `scope_status`      | `text` NOT NULL DEFAULT `'in_scope'`                   | **Phase 2 Hook:** `'in_scope' \| 'out_of_scope'`                                               |
-| `visibility`        | `text` NOT NULL DEFAULT `'public'`                     | **Phase 4 Hook:** `'public' \| 'internal_team'`                                                |
-| `client_meta`       | `jsonb` NULLABLE                                       | Browser viewport/device snapshot (`{ viewport, userAgentShort }`)                              |
-| `author_name`       | `text` NOT NULL                                        | Display name of creator                                                                        |
-| `author_role`       | `text` NOT NULL                                        | `'owner' \| 'client'`                                                                          |
-| `author_session_id` | `uuid` NULLABLE                                        | `guestId` from the guest cookie (null for owner); used to show draft pins only to their author |
-| `submitted_at`      | `timestamptz` NULLABLE                                 | `NULL` = draft (visible only to author). Owner pins are set to `now()` on creation             |
-| `created_at`        | `timestamptz` DEFAULT `now()`                          |                                                                                                |
+| Column                    | Type                                                   | Notes                                                                                          |
+| ------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `id`                      | `uuid` PK                                              |                                                                                                |
+| `frame_id`                | `uuid` FK → `design_frames(id)` ON DELETE CASCADE      |                                                                                                |
+| `project_id`              | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server                                                                    |
+| `pin_number`              | `int` NOT NULL                                         | Sequential per `frame_id` (`1, 2, 3...`), assigned only by `create_pin(...)`                   |
+| `kind`                    | `text` NOT NULL DEFAULT `'point'`                      | `'point' \| 'box'`                                                                             |
+| `category`                | `text` NOT NULL DEFAULT `'general'`                    | `'copy' \| 'layout' \| 'visual' \| 'bug' \| 'general'`                                         |
+| `x_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
+| `y_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
+| `w_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
+| `h_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
+| `status`                  | `text` NOT NULL DEFAULT `'open'`                       | `'open' \| 'in_progress' \| 'resolved'`                                                        |
+| `scope_status`            | `text` NOT NULL DEFAULT `'in_scope'`                   | **Phase 2.2 Active:** `'in_scope' \| 'out_of_scope'`                                           |
+| `visibility`              | `text` NOT NULL DEFAULT `'public'`                     | **Phase 4 Hook:** `'public' \| 'internal_team'`                                                |
+| `client_meta`             | `jsonb` NULLABLE                                       | Browser viewport/device snapshot (`{ viewport, userAgentShort }`)                              |
+| `author_name`             | `text` NOT NULL                                        | Display name of creator                                                                        |
+| `author_role`             | `text` NOT NULL                                        | `'owner' \| 'client'`                                                                          |
+| `author_session_id`       | `uuid` NULLABLE                                        | `guestId` from the guest cookie (null for owner); used to show draft pins only to their author |
+| `submitted_at`            | `timestamptz` NULLABLE                                 | `NULL` = draft (visible only to author). Owner pins are set to `now()` on creation             |
+| `client_verified_at`      | `timestamptz` NULLABLE                                 | **Phase 2.4 Active:** Timestamp when client confirmed resolved fix (`✓ Sudah OK`)              |
+| `client_verified_by_name` | `text` NULLABLE                                        | **Phase 2.4 Active:** Client name recorded upon fix confirmation                               |
+| `created_at`              | `timestamptz` DEFAULT `now()`                          |                                                                                                |
 
 Constraints:
 
@@ -127,14 +131,49 @@ Constraints: `CHECK (author_role IN ('owner','client'))`; `CHECK (deleted_at IS 
 
 ### `project_activity`
 
-| Column        | Type                                         | Notes                                                                                                                                                                                                                                                                                                      |
-| ------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | `uuid` PK                                    |                                                                                                                                                                                                                                                                                                            |
-| `project_id`  | `uuid` FK → `projects(id)` ON DELETE CASCADE |                                                                                                                                                                                                                                                                                                            |
-| `actor_name`  | `text` NOT NULL                              |                                                                                                                                                                                                                                                                                                            |
-| `action_type` | `text` NOT NULL                              | `'version_uploaded' \| 'pin_created' \| 'feedback_submitted' \| 'pin_status_changed' \| 'pin_resolved' \| 'pin_deleted' \| 'comment_added' \| 'comment_deleted' \| 'changes_requested' \| 'version_approved' \| 'share_token_rotated' \| 'project_archived' \| 'project_unarchived'` (enforced by `CHECK`) |
-| `metadata`    | `jsonb` DEFAULT `'{}'`                       | Structured payload (also serves as Phase 3 webhook event source)                                                                                                                                                                                                                                           |
-| `created_at`  | `timestamptz` DEFAULT `now()`                |                                                                                                                                                                                                                                                                                                            |
+| Column        | Type                                         | Notes                                                                                                                                                                                        |
+| ------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | `uuid` PK                                    |                                                                                                                                                                                              |
+| `project_id`  | `uuid` FK → `projects(id)` ON DELETE CASCADE |                                                                                                                                                                                              |
+| `actor_name`  | `text` NOT NULL                              |                                                                                                                                                                                              |
+| `action_type` | `text` NOT NULL                              | Includes MVP types plus Phase 2 types: `pin_scope_changed`, `change_order_proposed`, `change_order_accepted`, `change_order_declined`, `fix_confirmed`, `fix_rejected` (enforced by `CHECK`) |
+| `metadata`    | `jsonb` DEFAULT `'{}'`                       | Structured payload (also serves as Phase 3 webhook event source)                                                                                                                             |
+| `created_at`  | `timestamptz` DEFAULT `now()`                |                                                                                                                                                                                              |
+
+### `change_orders` (`003_change_orders.sql`)
+
+Digital addendum & scope protection ledger for paid extra rounds and `out_of_scope` pins.
+
+| Column             | Type                                                   | Notes                                                                   |
+| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `id`               | `uuid` PK (`gen_random_uuid()`)                        | Change order ID                                                         |
+| `project_id`       | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Project scope                                                           |
+| `pin_id`           | `uuid` FK → `pins(id)` ON DELETE SET NULL, NULLABLE    | Linked pin for `out_of_scope_pin`; `NULL` for `extra_round`             |
+| `kind`             | `text` NOT NULL                                        | `'extra_round' \| 'out_of_scope_pin'`                                   |
+| `title`            | `text` NOT NULL                                        | Addendum summary (`1..160` characters)                                  |
+| `amount_idr`       | `bigint` NOT NULL                                      | Fee added to `contract_config.contractAmountIdr` once accepted (`>= 0`) |
+| `extra_rounds`     | `int` NOT NULL DEFAULT `0`                             | Additional quota rounds (`>= 1` for `extra_round`)                      |
+| `status`           | `text` NOT NULL DEFAULT `'proposed'`                   | `'proposed' \| 'accepted' \| 'declined'`                                |
+| `proposed_by_name` | `text` NOT NULL                                        | Designer/owner display name                                             |
+| `accepted_by_name` | `text` NULLABLE                                        | Client display name recorded on acceptance/decline                      |
+| `accepted_at`      | `timestamptz` NULLABLE                                 | Timestamp of client acceptance                                          |
+| `declined_at`      | `timestamptz` NULLABLE                                 | Timestamp of client decline                                             |
+| `created_at`       | `timestamptz` DEFAULT `now()`                          |                                                                         |
+
+RLS enabled (`change_orders_owner_select` SELECT-only for owners; all writes via Next.js API).
+
+### `pin_votes` (`004_phase2_collab_fix_and_locale.sql`)
+
+| Column       | Type                                                   | Notes                                                     |
+| ------------ | ------------------------------------------------------ | --------------------------------------------------------- |
+| `id`         | `uuid` PK (`gen_random_uuid()`)                        | Vote ID                                                   |
+| `pin_id`     | `uuid` FK → `pins(id)` ON DELETE CASCADE, NOT NULL     | Target pin                                                |
+| `project_id` | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Project scope                                             |
+| `voter_key`  | `text` NOT NULL                                        | `'owner:' + ownerId` or `'guest:' + guestId` (UNIQUE/pin) |
+| `voter_name` | `text` NOT NULL                                        | Voter display name                                        |
+| `created_at` | `timestamptz` DEFAULT `now()`                          |                                                           |
+
+RLS enabled (`pin_votes_owner_select` SELECT-only for owners). Also includes read-only `owner_project_analytics` view (`WITH (security_invoker = true)`).
 
 ### `join_attempts`
 
