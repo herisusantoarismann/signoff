@@ -1,14 +1,14 @@
-# Supabase email templates (Bahasa Indonesia)
+# Supabase Email Templates (Bilingual Body, Clean English Subject)
 
 Paste each file into **Supabase Dashboard → Authentication → Email Templates**:
 
-| Template in Supabase | File | Subject |
+| Template in Supabase | File | Recommended Subject |
 |---|---|---|
-| Confirm signup | `confirm-signup.html` | `Konfirmasi akun SignOff kamu` |
-| Magic Link | `magic-link.html` | `Link masuk SignOff` |
-| Reset Password | `reset-password.html` | `Atur ulang password SignOff` |
-| Change Email Address | `change-email.html` | `Konfirmasi email baru SignOff` |
+| Confirm signup | `confirm-signup.html` | `Confirm your SignOff account` |
+| Magic Link | `magic-link.html` | `Sign in to SignOff` |
+| Reset Password | `reset-password.html` | `Reset your SignOff password` |
+| Change Email Address | `change-email.html` | `Confirm your new email — SignOff` |
 
-They use only `{{ .ConfirmationURL }}` (and `{{ .NewEmail }}` for change-email), which works with the
-PKCE flow the app uses (`/auth/callback`). Styles are inline because most email clients drop `<style>`.
-Images are not used, so nothing breaks when a client blocks remote images.
+- **Subject line:** Uses concise, brand-clean English (natural for both Indonesian creative teams and international clients, without cluttered `ID / EN` slashes).
+- **Email body:** Branches automatically via Go template syntax `{{ if eq .Data.locale "en" }} ... {{ else }} ... {{ end }}` using the `locale` stored in Supabase `user_metadata` during sign-up or Magic Link sign-in (`id` fallback by default).
+- Templates use only `{{ .ConfirmationURL }}` (and `{{ .NewEmail }}` for change-email), compatible with the app's PKCE `/auth/callback` flow, with inline CSS styles and zero external images.
