@@ -13,6 +13,9 @@ function handlers() {
     onCreatePin: vi.fn(async () => undefined),
     onSubmitDrafts: vi.fn(async () => ({ submittedCount: 1 })),
     onChangePinStatus: vi.fn(async () => undefined),
+    onChangePinScope: vi.fn(async () => undefined),
+    onProposeChangeOrder: vi.fn(async () => undefined),
+    onRespondChangeOrder: vi.fn(async () => undefined),
     onDeletePin: vi.fn(async () => undefined),
     onAddReply: vi.fn(async () => undefined),
     onEditComment: vi.fn(async () => undefined),
@@ -110,6 +113,98 @@ describe("ReviewWorkspace: client", () => {
     );
     expect(screen.getByText("Sudah ACC")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "v2, sudah ACC" })).toBeInTheDocument();
+  });
+
+  it("displays live contract & revision quota badge and locks client pin tools when quota exhausted", () => {
+    // 1 round left (v3 round_number = 2 out of 3)
+    const { unmount } = setup({
+      mutate: (b) => {
+        b.project.contract_config = {
+          contractAmountIdr: 15_000_000,
+          includedRevisionRounds: 3,
+          extraRoundPriceIdr: 1_500_000,
+        };
+      },
+    });
+    expect(screen.getByTestId("contract-quota-badge")).toHaveTextContent(
+      "Kontrak: Rp 15.000.000 • Sisa Kuota Revisi: 1 / 3"
+    );
+    expect(screen.getByText("Tambahan revisi: Rp 1.500.000/ronde")).toBeInTheDocument();
+    expect(screen.queryByTestId("quota-exhausted-banner")).toBeNull();
+    expect(screen.getByRole("button", { name: "Pin" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tandai Out of Scope" })).toBeNull();
+    unmount();
+
+    // Quota exhausted for client (round_number 2 >= includedRevisionRounds 2)
+    setup({
+      mutate: (b) => {
+        b.project.contract_config = {
+          contractAmountIdr: 15_000_000,
+          includedRevisionRounds: 2,
+          extraRoundPriceIdr: 1_500_000,
+        };
+      },
+    });
+    expect(screen.getByTestId("contract-quota-badge")).toHaveTextContent(
+      "Kontrak: Rp 15.000.000 • Sisa Kuota Revisi: 0 / 2"
+    );
+    expect(screen.getByTestId("quota-exhausted-banner")).toHaveTextContent(
+      /Kuota revisi kontrak sudah habis/
+    );
+    expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Approve v2" })[0]).toBeEnabled();
+  });
+
+  it("displays proposed Change Orders for client approval and expandable addendum ledger", async () => {
+    const { h } = setup({
+      mutate: (b) => {
+        b.pins.find((p) => p.id === "demo-pin-2")!.scope_status = "out_of_scope";
+        b.changeOrders = [
+          {
+            id: "co-1",
+            project_id: b.project.id,
+            pin_id: "demo-pin-2",
+            kind: "out_of_scope_pin",
+            title: "Tambah section testimoni",
+            amount_idr: 1_250_000,
+            extra_rounds: 0,
+            status: "proposed",
+            proposed_by_name: "Raka — Studio Senja",
+            accepted_by_name: null,
+            accepted_at: null,
+            declined_at: null,
+            created_at: "2026-12-07T01:00:00Z",
+          },
+          {
+            id: "co-0",
+            project_id: b.project.id,
+            pin_id: null,
+            kind: "extra_round",
+            title: "Ekstra putaran v2",
+            amount_idr: 1_500_000,
+            extra_rounds: 1,
+            status: "accepted",
+            proposed_by_name: "Raka — Studio Senja",
+            accepted_by_name: "Budi — KopiKita",
+            accepted_at: "2026-12-06T01:00:00Z",
+            declined_at: null,
+            created_at: "2026-12-06T00:00:00Z",
+          },
+        ];
+      },
+    });
+
+    expect(screen.getByTestId("out-of-scope-badge")).toHaveTextContent("Out of Scope");
+    expect(screen.getByTestId("change-order-banner")).toHaveTextContent("Tambah section testimoni");
+    expect(screen.getByTestId("change-order-banner")).toHaveTextContent("+Rp 1.250.000");
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Setujui Biaya Tambahan" }))
+    );
+    expect(h.onRespondChangeOrder).toHaveBeenCalledWith("co-1", "accepted");
+
+    fireEvent.click(screen.getByRole("button", { name: /Addendum Kontrak/ }));
+    expect(screen.getByText("Ekstra putaran v2")).toBeInTheDocument();
   });
 
   it("archived project is read-only", () => {
@@ -377,6 +472,44 @@ describe("ReviewWorkspace: owner", () => {
     expect(screen.getByText(/Upload versi baru\./)).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("offline");
     expect(screen.queryByRole("button", { name: "Minta revisi" })).toBeNull();
+  });
+
+  it("owner can mark pin Out of Scope and propose Change Orders", async () => {
+    const { h } = setup({
+      role: "owner",
+      props: { initialPinId: "demo-pin-2" },
+      mutate: (b) => {
+        b.project.contract_config = {
+          contractAmountIdr: 15_000_000,
+          includedRevisionRounds: 2,
+          extraRoundPriceIdr: 1_500_000,
+        };
+      },
+    });
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Tandai Out of Scope" }))
+    );
+    expect(h.onChangePinScope).toHaveBeenCalledWith("demo-pin-2", "out_of_scope");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajukan Biaya Tambahan" }));
+    const dialog = await screen.findByRole("dialog", { name: "Ajukan biaya tambahan" });
+    fireEvent.change(within(dialog).getByLabelText(/Biaya tambahan/i), {
+      target: { value: "2000000" },
+    });
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole("button", { name: "Kirim ke Klien" }))
+    );
+    expect(h.onProposeChangeOrder).toHaveBeenCalledWith({
+      kind: "out_of_scope_pin",
+      title: "Revisi di luar scope (Pin #2)",
+      amountIdr: 2_000_000,
+      extraRounds: 0,
+      pinId: "demo-pin-2",
+    });
+    expect(
+      await screen.findByText("Pengajuan biaya tambahan dikirim ke klien.")
+    ).toBeInTheDocument();
   });
 });
 

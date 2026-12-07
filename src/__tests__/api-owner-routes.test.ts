@@ -237,6 +237,8 @@ describe("POST /api/projects", () => {
     [{ title: "A", passcode: "12345" }, /4 digit/],
     [{ title: "A", review_due_at: "bukan tanggal" }, /masa lalu/],
     [{ title: "A", review_due_at: "2020-01-01T00:00:00Z" }, /masa lalu/],
+    [{ title: "A", contract_config: { includedRevisionRounds: -1 } }, /Kuota putaran revisi/],
+    [{ title: "A", contract_config: "invalid" }, /Format pengaturan kontrak/],
   ])("400 for %j", async (body, msg) => {
     const res = await projectsPost(req("/api/projects", "POST", body));
     expect(res.status).toBe(400);
@@ -264,6 +266,26 @@ describe("POST /api/projects", () => {
     expect(ins.passcode_hash).not.toContain("1234");
     expect(verifyPasscode("1234", ins.passcode_hash)).toBe(true);
     expect(ins.review_due_at).toBe(due);
+  });
+
+  it("persists optional contract_config on project creation", async () => {
+    const res = await projectsPost(
+      req("/api/projects", "POST", {
+        title: "Kontrak Proyek",
+        contract_config: {
+          contractAmountIdr: 15_000_000,
+          includedRevisionRounds: 3,
+          extraRoundPriceIdr: 1_500_000,
+        },
+      })
+    );
+    expect(res.status).toBe(201);
+    const ins = h.fake.callsFor("projects", "insert")[0].payload as Record<string, unknown>;
+    expect(ins.contract_config).toEqual({
+      contractAmountIdr: 15_000_000,
+      includedRevisionRounds: 3,
+      extraRoundPriceIdr: 1_500_000,
+    });
   });
 
   it("stores no passcode/client/due date when they are empty", async () => {
@@ -349,6 +371,7 @@ describe("GET/PATCH/DELETE /api/projects/[id]", () => {
       ["long title", { title: "x".repeat(121) }],
       ["bad passcode", { passcode: "abcd" }],
       ["bad date", { review_due_at: "kapan-kapan" }],
+      ["bad contract_config", { contract_config: { contractAmountIdr: -500 } }],
     ])("400 for %s", async (_n, body) => {
       expect((await patch(body)).status).toBe(400);
       expect(h.fake.callsFor("projects", "update")).toHaveLength(0);
@@ -385,6 +408,18 @@ describe("GET/PATCH/DELETE /api/projects/[id]", () => {
       h.fake.calls.length = 0;
       await patch({ passcode: 1234 });
       expect(verifyPasscode("1234", updatePayload().passcode_hash as string)).toBe(true);
+
+      h.fake.calls.length = 0;
+      await patch({
+        contract_config: { contractAmountIdr: 12_000_000, includedRevisionRounds: 2 },
+      });
+      expect(updatePayload()).toEqual({
+        contract_config: { contractAmountIdr: 12_000_000, includedRevisionRounds: 2 },
+      });
+
+      h.fake.calls.length = 0;
+      await patch({ contract_config: null });
+      expect(updatePayload()).toEqual({ contract_config: null });
     });
 
     it("archiving logs activity and tells the open review", async () => {

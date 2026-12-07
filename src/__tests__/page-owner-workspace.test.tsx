@@ -380,6 +380,55 @@ describe("owner workspace: actions", () => {
     expect(screen.getByDisplayValue(/\/r\/tok-new$/)).toBeInTheDocument();
   });
 
+  it("settings modal configures & saves contract quota and updates the workspace badge", async () => {
+    routes["PATCH /api/projects/proj-1"] = () => json(200, { id: "proj-1" });
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Pengaturan/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Pengaturan proyek" });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Kontrak & kuota revisi/i }));
+    fireEvent.change(within(dialog).getByLabelText("Nilai kontrak (Rp)"), {
+      target: { value: "15000000" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Kuota putaran revisi"), {
+      target: { value: "3" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Biaya tambahan / ronde (Rp)"), {
+      target: { value: "1500000" },
+    });
+
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Simpan" })));
+    expect(lastBody("PATCH", "/api/projects/proj-1")).toMatchObject({
+      contract_config: {
+        contractAmountIdr: 15_000_000,
+        includedRevisionRounds: 3,
+        extraRoundPriceIdr: 1_500_000,
+      },
+    });
+    expect(screen.getByTestId("contract-quota-badge")).toHaveTextContent(
+      "Kontrak: Rp 15.000.000 • Sisa Kuota Revisi: 1 / 3"
+    );
+  });
+
+  it("owner can mark a submitted pin Out of Scope from workspace", async () => {
+    h.params = new URLSearchParams("pin=demo-pin-2");
+    routes["PATCH /api/review/tok-live/pins/demo-pin-2"] = () =>
+      json(200, {
+        pin: {
+          ...bundle.pins.find((p) => p.id === "demo-pin-2"),
+          scope_status: "out_of_scope",
+        },
+      });
+    await renderPage();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Tandai Out of Scope" }))
+    );
+    expect(lastBody("PATCH", "/api/review/tok-live/pins/demo-pin-2")).toEqual({
+      scope_status: "out_of_scope",
+    });
+    expect(await screen.findByText("Pin ditandai Out of Scope.")).toBeInTheDocument();
+  });
+
   it("upload: success refreshes and toasts; failure shows the reason in the modal", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Upload versi baru/ }));
@@ -444,12 +493,27 @@ describe("describeActivity", () => {
       "mengubah status Pin #2 jadi Dikerjakan",
     ],
     [d("pin_status_changed", { status: "weird" }), "mengubah status pin"],
+    [
+      d("pin_scope_changed", { pinNumber: 2, scopeStatus: "out_of_scope" }),
+      "menandai Pin #2 sebagai Out of Scope",
+    ],
     [d("pin_resolved", { pinNumber: 1 }), "menandai Pin #1 selesai"],
+    [d("fix_confirmed", { pinNumber: 1 }), "mengonfirmasi perbaikan Pin #1 sudah OK"],
+    [d("fix_rejected", { pinNumber: 1 }), "membuka kembali Pin #1 (perbaikan belum sesuai)"],
     [d("pin_deleted"), "menghapus pin"],
     [d("comment_added", { pinNumber: 7 }), "membalas di Pin #7"],
     [d("comment_deleted"), "menghapus komentar"],
     [d("changes_requested", { versionLabel: "v1" }), "meminta revisi v1"],
     [d("version_approved", { versionLabel: "v2" }), "menyetujui (ACC) v2"],
+    [
+      d("change_order_proposed", { title: "Ekstra Hero", amountIdr: 1_500_000 }),
+      "mengajukan biaya tambahan: Ekstra Hero (Rp 1.500.000)",
+    ],
+    [
+      d("change_order_accepted", { title: "Ekstra Hero", amountIdr: 1_500_000 }),
+      "menyetujui biaya tambahan: Ekstra Hero (Rp 1.500.000)",
+    ],
+    [d("change_order_declined", { title: "Ekstra Hero" }), "menolak biaya tambahan: Ekstra Hero"],
     [
       d("version_approved", {
         versionLabel: "v2",

@@ -477,6 +477,65 @@ describe("API Route Security, Permission Matrix & Anomaly Boundaries", () => {
       expect(emptySubmit.status).toBe(200);
       expect(await emptySubmit.json()).toMatchObject({ submittedCount: 0, byVersion: {} });
     });
+
+    it("blocks client new pins & draft submissions with 409 REVISION_QUOTA_EXCEEDED when quota exhausted", async () => {
+      const quotaProject = {
+        ...baseProject,
+        contract_config: {
+          contractAmountIdr: 15_000_000,
+          includedRevisionRounds: 2,
+          extraRoundPriceIdr: 1_500_000,
+        },
+      };
+
+      mocks.rpc.mockClear();
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: quotaProject })
+        .mockResolvedValueOnce({ count: 0 }) // flood check pins
+        .mockResolvedValueOnce({ count: 0 }) // flood check comments
+        .mockResolvedValueOnce({
+          data: { id: "frame-1", version_id: "ver-2", project_id: "proj-1" },
+        })
+        .mockResolvedValueOnce({ data: inReviewV2 }); // round_number: 2 >= includedRevisionRounds: 2
+
+      const blockedRes = await pinsPost(
+        jsonReq("http://localhost/api/review/tok-live/pins", "POST", {
+          frameId: "frame-1",
+          kind: "point",
+          xNorm: 0.3,
+          yNorm: 0.4,
+          body: "Tambah section baru",
+        }),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(blockedRes.status).toBe(409);
+      const blockedJson = await blockedRes.json();
+      expect(blockedJson.code).toBe("REVISION_QUOTA_EXCEEDED");
+      expect(mocks.rpc).not.toHaveBeenCalled();
+
+      // Draft submit on exhausted quota also returns 409 REVISION_QUOTA_EXCEEDED
+      mocks.getReviewActor.mockResolvedValueOnce({ role: "client", name: "Budi", guestId: "g-1" });
+      mocks.dbHandler
+        .mockResolvedValueOnce({ data: quotaProject })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              id: "pin-draft-1",
+              frame_id: "frame-1",
+              design_frames: { version_id: "ver-2" },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ data: [inReviewV2] });
+
+      const submitBlocked = await submitPost(
+        jsonReq("http://localhost/api/review/tok-live/pins/submit", "POST", {}),
+        { params: Promise.resolve({ token: "tok-live" }) }
+      );
+      expect(submitBlocked.status).toBe(409);
+      expect((await submitBlocked.json()).code).toBe("REVISION_QUOTA_EXCEEDED");
+    });
   });
 
   describe("PATCH & DELETE /api/review/[token]/pins/[pinId] & comments/[commentId]", () => {
