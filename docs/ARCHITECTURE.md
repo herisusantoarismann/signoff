@@ -134,3 +134,15 @@ All mutation endpoints (owner and review) broadcast their event **after** the da
 - **Never** call `cookies()`/`headers()` in a shared Server Component (root `layout.tsx`, `not-found.tsx`): it turns every route dynamic. UI hints such as "signed in?" use `hasSupabaseAuthCookie()` in the browser.
 - **Cache headers** ([next.config.ts](../next.config.ts)): `/brand/:path*` and `/demo/:path+` (files only, never the `/demo` HTML) get `max-age=86400, stale-while-revalidate=604800`. Private pages and endpoints get `X-Robots-Tag: noindex, nofollow` (ADR 0009).
 - **Budget:** keep the _First Load JS_ of the client review page (`/r/[token]`) at or below ~135 kB; it is opened from WhatsApp on phones. Check the `npm run build` table when adding dependencies.
+
+---
+
+## 7. Smart Bilingual Locale Resolution (`src/lib/i18n/detect.ts` & `src/middleware.ts`)
+
+UI and auth email copy adapt cleanly between Indonesian (`id`) and English (`en`) without calling `cookies()`/`headers()` inside shared Server Components (preserving static `○` shells per ADR 0008):
+
+1. **URL Override (`?lang=id|en` or `?locale=...`):** Immediate shareable override without overwriting saved preferences.
+2. **Explicit User Choice (`localStorage` `signoff_ui_locale` + cookie `signoff_locale`):** Clicking `ID | EN` always takes permanent precedence across tabs (`storage` event sync) and sessions.
+3. **Edge Geo-IP + `Accept-Language` Hint (`src/middleware.ts` → `signoff_geo_locale`):** On hosts with CDN Geo-IP headers (`x-vercel-ip-country` / `cf-ipcountry`), `ID` resolves to `"id"` even when the user's OS/browser is set to `en-US`, while non-`ID` visitors default to `"en"` (unless their `Accept-Language` explicitly prefers `id`/`in`).
+4. **Zero-Server Client Fallback:** Without Edge Geo-IP headers (local dev / offline), Indonesian timezones (`Asia/Jakarta`, `Asia/Pontianak`, `Asia/Makassar`, `Asia/Jayapura`) resolve to `"id"`, regional non-Indonesian timezones pair with `navigator.languages`, and headless/UTC environments fall back safely to `"id"`.
+5. **Context & SEO Localization:** Client Review Links (`/r/[token]`) follow `project.locale` across workspace UI, WhatsApp/OpenGraph metadata, and generated `1200×630` preview cards (`id_ID` / `en_US`); public SEO routes declare bilingual `hreflang` alternates (`id`, `en`, `x-default`), `sitemap.xml` alternates, and `inLanguage: ["id", "en"]` JSON-LD (`IDR` & `USD` offers); Supabase Auth emails receive `user_metadata.locale` on sign-up, Magic Link, and email-change requests.

@@ -1,53 +1,53 @@
-# Panduan Testing — SignOff
+# Testing Guide — SignOff
 
-Standar test yang sama untuk semua orang: apa yang diuji, di mana file-nya, dan pola yang dipakai. Definition of Done ada di [CODING_RULES.md §6](CODING_RULES.md#6-aturan-pengujian--definition-of-done).
-
----
-
-## 1. Lapisan test
-
-| Lapisan             | Alat                                | Lokasi                        | Kapan dipakai                                                                  |
-| ------------------- | ----------------------------------- | ----------------------------- | ------------------------------------------------------------------------------ |
-| Unit (logika murni) | Vitest                              | `src/__tests__/*.test.ts`     | Helper `src/lib/**`: koordinat, policy, format WA, aktivitas, upload, SEO      |
-| API route           | Vitest, env `node`                  | `src/__tests__/api-*.test.ts` | Setiap `route.ts`: 401/403/404/400/409/429/500 + jalur sukses                  |
-| Komponen            | Vitest + Testing Library (jsdom)    | `components-*.test.tsx`, dll. | Atom, molecule, organism, template: interaksi user, keyboard, a11y             |
-| Halaman             | Vitest + Testing Library            | `page-*.test.tsx`             | `src/app/**/page.tsx` dengan `fetch` dan `next/navigation` di-mock             |
-| End-to-end          | Playwright (Edge, desktop + mobile) | `e2e/*.spec.ts`               | Alur penting di browser sungguhan: klien ACC, desainer share, regresi keyboard |
-
-Aturan praktis: **logika masuk unit test, perilaku masuk component/page test, dan hanya alur yang benar-benar butuh browser masuk E2E** (E2E lambat, terutama saat dev server baru compile halaman).
+Shared testing standards for everyone on the codebase: what we test, where files live, and the helpers/patterns we use. See [CODING_RULES.md §6](CODING_RULES.md#6-testing-rules--definition-of-done) for the Definition of Done.
 
 ---
 
-## 2. Perintah
+## 1. Test Layers
+
+| Layer       | Tool                                | Location                      | When to Use                                                                          |
+| ----------- | ----------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
+| Unit (pure) | Vitest                              | `src/__tests__/*.test.ts`     | Pure logic under `src/lib/**`: coordinates, policies, WA summary, uploads, SEO, i18n |
+| API routes  | Vitest (`node` env)                 | `src/__tests__/api-*.test.ts` | Every `route.ts`: 401/403/404/400/409/429/500 + success paths                        |
+| Components  | Vitest + Testing Library (`jsdom`)  | `components-*.test.tsx`, etc. | Atoms, molecules, organisms, templates: interactions, keyboard, accessibility        |
+| Pages       | Vitest + Testing Library            | `page-*.test.tsx`             | `src/app/**/page.tsx` with mocked `fetch` and `next/navigation`                      |
+| End-to-end  | Playwright (Edge, desktop + mobile) | `e2e/*.spec.ts`               | Critical real-browser flows: client sign-off, owner share, keyboard regressions      |
+
+Rule of thumb: **pure logic belongs in unit tests, UI behavior in component/page tests, and only flows that truly need a real browser go into E2E** (E2E runs slower, especially while `next dev` compiles routes on first visit).
+
+---
+
+## 2. Commands
 
 ```powershell
-npm test                 # semua unit/component/page test
-npm run test:watch       # mode watch saat coding
-npx vitest run src/__tests__/page-login.test.tsx -t "magic link"   # satu file / satu test
-npm run test:coverage    # laporan coverage (HTML di coverage/index.html)
-npm run test:e2e         # Playwright; memakai dev server di :3000 kalau sudah jalan
-npx playwright test --project=desktop --workers=1   # E2E lebih stabil di mesin pelan
+npm test                 # run all unit/component/page tests
+npm run test:watch       # watch mode during development
+npx vitest run src/__tests__/page-login.test.tsx -t "magic link"   # filter to one file/test
+npm run test:coverage    # generate coverage report (HTML in coverage/index.html)
+npm run test:e2e         # Playwright (reuses dev server on :3000 if already running)
+npx playwright test --project=desktop --workers=1   # more stable E2E on slower machines
 ```
 
-**Target coverage:** baris ≥ 95% dan branch ≥ 90% untuk keseluruhan repo. Jangan menurunkan angka yang ada. File yang memang tidak bisa diuji unit (misalnya `layout.tsx` root) dikecualikan di [vitest.config.ts](../vitest.config.ts), bukan diabaikan diam-diam.
+**Coverage targets:** overall lines >= 95% and branches >= 90%. Never lower thresholds. Un-testable entrypoints (such as root `layout.tsx`) are excluded explicitly in [vitest.config.ts](../vitest.config.ts) rather than silently skipped.
 
 ---
 
-## 3. Apa yang wajib diuji (3 sudut pandang)
+## 3. What Must Be Tested (3 Perspectives)
 
-Setiap perubahan logika, route, atau komponen interaktif membawa test untuk:
+Every change to domain logic, API routes, or interactive components includes tests for:
 
-1. **Positive:** alur sukses sesuai kontrak (status code, payload, teks yang muncul).
-2. **Negative:** tanpa login (401), bukan pemilik/bukan penulis (403/404), JSON rusak (400), versi terkunci/arsip (409), rate limit (429), server/jaringan gagal (500 / offline).
-3. **Edge & perilaku user:** batas panjang tepat di maksimum, input kosong/spasi, duplikat, klik ganda, Esc/Tab di dialog, data yang dimuat belakangan, **apa yang terjadi pada teks yang sudah diketik saat aksi gagal**.
+1. **Positive:** contract-compliant success flow (status code, response payload, visible UI state).
+2. **Negative:** unauthenticated (`401`), unauthorized role/non-owner (`403`/`404`), malformed JSON (`400`), locked/archived conflict (`409`), rate limit (`429`), server/network error (`500` / offline).
+3. **Edge & user resilience:** exact max-length inputs, empty/whitespace inputs, duplicates, double clicks, `Esc`/`Tab` focus handling in dialogs, delayed fetches, and **verifying typed user text stays intact when a mutation fails**.
 
-Saat memperbaiki bug, tulis test yang **gagal sebelum fix** dan beri label `(bug fix)` di nama test-nya, supaya regresinya terlihat jelas.
+When fixing a bug, write a test that **fails before the fix** and include `(bug fix)` in its test name so regression coverage stays unmistakable.
 
 ---
 
-## 4. Pola dan helper yang dipakai
+## 4. Standard Helpers & Patterns
 
-### 4.1 Supabase palsu untuk API route — `helpers/fake-supabase.ts`
+### 4.1 Fake Supabase for API Route Tests — `helpers/fake-supabase.ts`
 
 ```ts
 import { createFakeAdmin, routeDb, type FakeAdmin } from "./helpers/fake-supabase";
@@ -60,44 +60,44 @@ beforeEach(() => {
   h.fake = createFakeAdmin();
 });
 
-it("404 untuk proyek milik orang lain", async () => {
-  h.fake.setHandler(routeDb({ projects: { data: null } })); // jawab per tabel
-  // ...panggil handler route
+it("returns 404 for another owner's project", async () => {
+  h.fake.setHandler(routeDb({ projects: { data: null } })); // mock response per table
+  // ...invoke route handler
   expect(h.fake.callsFor("projects")[0].filters).toEqual({ id: "p1", owner_id: "o1" });
 });
 ```
 
-- `routeDb({ "tabel:op": hasil, tabel: hasil | fn })` menjawab query berdasarkan tabel dan operasi (`select`, `insert`, `update`, `delete`, `upsert`).
-- `callsFor(tabel, op?)` merekam payload dan filter, jadi test bisa memastikan **query dibatasi ke proyek yang benar** (penting untuk mencegah IDOR).
-- Storage, RPC, channel Realtime, dan `auth.admin` juga tersedia sebagai `vi.fn()`.
-- Test lama (`api-routes.test.ts`) memakai antrean `mockResolvedValueOnce`; untuk test baru, pakai `routeDb` supaya tidak rapuh terhadap urutan query.
+- `routeDb({ "table:op": result, table: result | fn })` routes queries by table name and operation (`select`, `insert`, `update`, `delete`, `upsert`).
+- `callsFor(table, op?)` records payloads and filters so tests can assert **queries are scoped to the right project/owner** (crucial for preventing IDOR bugs).
+- Storage, RPC, Realtime broadcast channels, and `auth.admin` are also wired as `vi.fn()` mocks.
+- Older tests (`api-routes.test.ts`) used sequential `mockResolvedValueOnce` queues; prefer `routeDb` for new tests so query ordering changes don't make tests brittle.
 
-### 4.2 Halaman dan komponen
+### 4.2 Pages & Components
 
-- **Router:** kembalikan objek router yang **stabil** dari mock `useRouter`. Objek baru di setiap render memicu `useEffect([router])` berulang kali, dan itu bukan bug aplikasi.
-- **`fetch`:** `vi.stubGlobal("fetch", vi.fn(...))` dengan tabel `routes["METHOD /url"]`; lihat `page-review-room.test.tsx`.
-- **Aksi di workspace:** `helpers/workspace-actions.ts` punya `placePin`, `reply`, `editFirstComment`, `deleteFirstComment`, `stubImageLoading`.
-- **Dialog `next/dynamic`:** muncul asinkron; pakai `findBy…`/`findAllBy…`, bukan `getBy…`.
-- **Supabase SDK di-load lazy** (`loadBrowserSupabaseClient`). Setelah render, tunggu `await act(async () => { await vi.dynamicImportSettled(); })` sebelum memicu event channel.
-- **Timer:** `vi.useFakeTimers()` lalu `await act(async () => { await vi.advanceTimersByTimeAsync(ms); })`. Selalu kembalikan dengan `vi.useRealTimers()`.
-- **`act` dengan callback async:** tulis `await act(async () => { kerjakan(); })`. Jangan `act(() => promise)`, karena React menganggapnya act async yang tidak ditunggu dan merusak test berikutnya.
-- **jsdom tidak me-load gambar** dan tidak punya `scrollTo`. Polyfill ada di `setup.ts`; untuk `new Image()` pakai `stubImageLoading()`.
+- **Router:** return a **stable** router object from your `useRouter` mock. Returning a fresh object on every render retriggers `useEffect([router])` endlessly.
+- **`fetch`:** `vi.stubGlobal("fetch", vi.fn(...))` backed by a route map `"METHOD /url"`; see `page-review-room.test.tsx`.
+- **Workspace actions:** `helpers/workspace-actions.ts` exposes `placePin`, `reply`, `editFirstComment`, `deleteFirstComment`, and `stubImageLoading`.
+- **`next/dynamic` dialogs:** render asynchronously; query them with `findBy…`/`findAllBy…`, never `getBy…`.
+- **Lazy Supabase SDK** (`loadBrowserSupabaseClient`): after render, wait with `await act(async () => { await vi.dynamicImportSettled(); })` before emitting Realtime channel events.
+- **Timers:** `vi.useFakeTimers()` paired with `await act(async () => { await vi.advanceTimersByTimeAsync(ms); })`. Always restore `vi.useRealTimers()` in `finally`.
+- **Async `act`:** write `await act(async () => { await doWork(); })`. Never call unawaited `act(() => promise)`, which leaks unresolved React warnings into subsequent tests.
+- **`jsdom` image/scroll polyfills:** configured in `setup.ts`; use `stubImageLoading()` for `new Image()` flows.
 
-### 4.3 Query yang dipakai
+### 4.3 Query Priority
 
-Urutan preferensi Testing Library: `getByRole(name)` → `getByLabelText` → `getByPlaceholderText` → `getByText`. Menemukan elemen lewat _role_ sekaligus menguji aksesibilitasnya. Hindari `data-testid` kecuali untuk permukaan kanvas.
+Testing Library preference order: `getByRole(name)` → `getByLabelText` → `getByPlaceholderText` → `getByText`. Querying by role verifies accessibility at the same time. Avoid `data-testid` except where no semantic role exists (e.g. canvas surfaces).
 
-### 4.4 E2E
+### 4.4 End-to-End (Playwright)
 
-- Next.js merender `role="alert"` tersembunyi untuk route announcer. Saring dengan teks: `page.getByRole("alert").filter({ hasText: "…" })`.
-- Kunjungan pertama ke sebuah route di dev server bisa makan puluhan detik untuk compile. Timeout panjang di E2E biasanya berarti server lambat, bukan bug. Ulangi dengan `--workers=1` sebelum menyimpulkan.
-- Alur desainer/klien dites di `/demo` supaya tidak butuh Supabase.
+- Next.js renders a hidden `role="alert"` route announcer. Scope alert assertions with text filters: `page.getByRole("alert").filter({ hasText: "…" })`.
+- The first visit to any route under `next dev` compiles on demand and can take tens of seconds. Re-run with `--workers=1` before assuming a flake is a product bug.
+- Designer/client E2E journeys run against `/demo` so no external Supabase project is needed.
 
 ---
 
-## 5. Hal yang tidak boleh
+## 5. What Not to Do
 
-- Menulis test yang hanya mengulang implementasi (`expect(fn).toHaveBeenCalled()` tanpa memeriksa hasil yang terlihat user).
-- `it.skip` / `it.only` yang ter-commit.
-- Mengakses Supabase asli atau internet dari unit test.
-- Menurunkan threshold atau menambah `exclude` coverage untuk menutupi kode yang belum dites.
+- Writing tests that only mirror implementation details (`expect(fn).toHaveBeenCalled()` without asserting user-visible outcomes).
+- Committing `it.skip` or `it.only`.
+- Hitting live Supabase or the public internet from unit/integration tests.
+- Lowering coverage thresholds or adding `exclude` entries to hide untested code.

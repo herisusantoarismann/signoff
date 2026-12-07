@@ -4,18 +4,18 @@
 
 ## Context
 
-Owner dan klien harus melihat pin baru, balasan komentar, upload versi baru, dan status ACC secara _real-time_ di ruang kerja yang sama. Fitur bawaan Supabase `postgres_changes` mengevaluasi RLS `SELECT` per subscriber: karena klien tamu tidak memiliki sesi Supabase Auth (menggunakan cookie `HttpOnly` custom, lihat ADR 0001) dan pembacaan `anon` diblokir, `postgres_changes` tidak akan pernah mengirim update ke browser klien. Selain itu, channel Broadcast dengan topik yang diketahui pemegang `share_token` bersifat publik di lapisan transport sehingga secara teknis dapat dipalsukan oleh client mana pun yang memegang token.
+Designers and clients expect to see new pins, comment replies, uploaded versions, and sign-off state updates in _real time_ within the same workspace. Supabase's built-in `postgres_changes` evaluates `SELECT` RLS per subscriber: because guest clients hold no Supabase Auth session (they use custom `HttpOnly` cookies, see ADR 0001) and anonymous table reads are blocked, `postgres_changes` would deliver zero updates to client browsers. Furthermore, any Broadcast channel keyed by `share_token` is transport-public to anyone holding the token and could technically be spoofed by a curious client.
 
 ## Decision
 
-1. **Tidak mengaktifkan publikasi `supabase_realtime` untuk tabel mana pun.**
-2. **Menggunakan server-sent Supabase Realtime Broadcast & Presence** pada channel `review:${shareToken}` (`src/lib/supabase/broadcast.ts`), yang hanya dipancarkan oleh Route Handler **setelah** transaksi database berhasil commit.
-3. **Model "Signal-Only, Never Trust Payload" (`src/lib/supabase/use-review-realtime.ts`):** Client memperlakukan setiap event Broadcast semata-mata sebagai sinyal _invalidate cache_. Hook mengumpulkan burst event dalam debounce 400 ms lalu memicu `GET /api/review/[token]` untuk mengambil state otoritatif terbaru dari server (sekaligus menyegarkan signed image URL dan menyaring draft milik author lain).
-4. **Resync otomatis:** Hook melakukan refetch ulang saat koneksi Realtime terhubung kembali, browser kembali online, jendela kembali aktif (`visibilitychange`), dan lewat timer keamanan 50 menit sebelum signed URL Storage (TTL 1 jam) kedaluwarsa.
-5. **Paritas `/demo`:** Halaman demo offline memakai `BroadcastChannel('signoff-demo')` + `localStorage` (`src/lib/demo/demo-store.ts`) agar pengalaman dua tab tetap identik tanpa env Supabase.
+1. **Do not enable `supabase_realtime` table publications.**
+2. **Use server-sent Supabase Realtime Broadcast & Presence** on topic `review:${shareToken}` (`src/lib/supabase/broadcast.ts`), emitted exclusively by Route Handlers **after** database writes commit.
+3. **"Signal-Only, Never Trust Payload" model (`src/lib/supabase/use-review-realtime.ts`):** Clients treat every Broadcast message purely as a cache-invalidation signal. The hook debounces bursts over 400 ms and triggers `GET /api/review/[token]` to fetch authoritative state from the server (simultaneously refreshing signed image URLs and filtering out other guests' unsubmitted drafts).
+4. **Automatic resync:** The hook also triggers refetch on channel reconnect, browser `online`, tab focus (`visibilitychange`), and a 50-minute safety timer before 1-hour Storage signed URLs expire.
+5. **`/demo` parity:** The offline demo page uses `BroadcastChannel('signoff-demo')` + `localStorage` (`src/lib/demo/demo-store.ts`) so two-tab sync works identically without Supabase credentials.
 
 ## Consequences
 
-- **Positif:** Pengirim event palsu pada channel publik maksimal hanya bisa memicu refetch ulang ke API yang otoritatif, tidak pernah bisa menyuntikkan data palsu atau mengintip draft pin tamu lain.
-- **Positif:** Signed URL gambar otomatis diperbarui sebelum habis masa berlakunya.
-- **Trade-off:** Ada jeda refetch ~400 ms + 1 request HTTP GET dibanding mutasi state optimistis dari payload Broadcast; namun jauh lebih aman dan menghilangkan risiko _state drift_.
+- **Positive:** Even a forged broadcast event on the public channel can at most trigger one harmless refetch against the authoritative API, never injecting fake data or exposing other guests' private drafts.
+- **Positive:** Signed image URLs stay fresh automatically during long review sessions.
+- **Trade-off:** Updates incur a ~400 ms debounce + one HTTP GET rather than applying optimistic broadcast payloads directly, eliminating client state drift completely.

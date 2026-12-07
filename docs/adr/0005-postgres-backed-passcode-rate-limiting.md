@@ -4,21 +4,21 @@
 
 ## Context
 
-Proyek opsional yang dilindungi passcode 4-digit hanya memiliki 10.000 kombinasi (`0000`–`9999`), sehingga proteksi _brute-force_ pada `POST /api/review/[token]/join` bersifat wajib. Karena aplikasi berjalan di Vercel Serverless Functions yang tidak berbagi memori antar instance dan arsitektur MVP harus tetap bertahan di **Free Tier ($0)** tanpa menambah layanan eksternal seperti Redis/Upstash, pendekatan _in-memory rate limiter_ tidak efektif dan layanan Redis berbayar dihindari.
+Optional 4-digit project passcodes offer only 10,000 combinations (`0000`–`9999`), making brute-force protection on `POST /api/review/[token]/join` mandatory. Because serverless functions on Vercel do not share memory across instances and SignOff targets a **$0 Free Tier** footprint without external services such as Redis/Upstash, in-memory rate limiters fail and paid Redis add-ons are avoided.
 
 ## Decision
 
-1. **Tabel `join_attempts` di Postgres (`supabase/migrations/001_initial_schema.sql`):**
-   - Menyimpan ledger percobaan masuk dengan `project_id`, `ip_hash` (SHA-256 IP + `IP_HASH_SECRET` — IP mentah tidak pernah disimpan), `success`, dan `attempted_at` dengan index `(project_id, ip_hash, attempted_at)`.
-   - IP diambil secara berurutan dari header terpercaya platform (`x-vercel-forwarded-for`, `x-real-ip`) sebelum `x-forwarded-for`.
-2. **Urutan Atomik "Insert Failed Row First, Then Count" (`src/app/api/review/[token]/join/route.ts`):**
-   - Setiap percobaan passcode pertama-tama **menyisipkan** baris berstatus `success = false`, lalu menghitung jumlah kegagalan dalam 15 menit terakhir (> 5 gagal per `project_id + ip_hash`, atau > 50 gagal lintas IP untuk satu proyek guna menahan tebakan terdistribusi).
-   - Jika melampaui batas, server langsung mengembalikan `429` **tanpa** menjalankan verifikasi hash `scryptSync`. Jika passcode benar dan di bawah batas, baris tersebut diperbarui menjadi `success = true`.
-3. **Pembatasan Spam Feedback Tamu (`src/lib/security/input-limits.ts`):**
-   - Menahan tamu di `POST .../pins` dan `POST .../comments` maksimal `20` penulisan per menit (`assertGuestNotFlooding` menghitung baris terbaru di `pins` + `pin_comments` -> `429`), dan membatasi panjang komentar `2.000` karakter.
+1. **`join_attempts` Ledger Table in Postgres (`supabase/migrations/001_initial_schema.sql`):**
+   - Logs join attempts by `project_id`, `ip_hash` (SHA-256 of client IP + `IP_HASH_SECRET` — raw IPs are never stored), `success`, and `attempted_at` indexed on `(project_id, ip_hash, attempted_at)`.
+   - Client IPs are extracted strictly from trusted platform headers (`x-vercel-forwarded-for`, `x-real-ip`) before falling back to `x-forwarded-for`.
+2. **Atomic "Insert Failed Row First, Then Count" Ordering (`src/app/api/review/[token]/join/route.ts`):**
+   - Every passcode attempt **first inserts** a row marked `success = false`, then counts recent failures within the 15-minute window (> 5 failures per `project_id + ip_hash`, or > 50 failures cross-IP per project to blunt distributed guessing).
+   - If over threshold, the server immediately rejects with `429` **without** running CPU-costly `scryptSync` verification. If the passcode passes under the limit, that row is updated to `success = true`.
+3. **Guest Feedback Flood Limits (`src/lib/security/input-limits.ts`):**
+   - Caps guest writes on `POST .../pins` and `POST .../comments` to `20` writes per minute (`assertGuestNotFlooding` counts recent rows in `pins` + `pin_comments` -> `429`), and enforces a `2,000`-character limit per comment.
 
 ## Consequences
 
-- **Positif:** Tetap berjalan $0 di Vercel + Supabase Free Tier dan tahan _parallel burst bypass_ (10 request serentak tidak semuanya melihat hitungan "0 gagal").
-- **Positif:** Tidak ada alamat IP mentah pengguna yang tersimpan di database.
-- **Trade-off:** Setiap percobaan `/join` dengan passcode memakan 1–2 query Postgres kecil, yang terindeks dan aman untuk skala review desain.
+- **Positive:** Stays $0 on Vercel + Supabase Free Tier while preventing _parallel burst bypasses_ (10 simultaneous requests cannot all observe "0 prior failures").
+- **Positive:** Zero raw client IP addresses are ever written to Postgres.
+- **Trade-off:** Each passcode join executes 1–2 lightweight indexed queries, well within free-tier headroom for design review traffic.

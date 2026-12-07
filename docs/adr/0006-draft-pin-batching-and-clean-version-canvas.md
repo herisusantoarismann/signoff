@@ -4,21 +4,21 @@
 
 ## Context
 
-Dalam review desain lewat link, klien sering menaruh satu pin, langsung berpikir ulang, memindahkannya ke bagian lain, lalu menambah 4–5 catatan lagi sebelum selesai meninjau. Jika setiap pin klien langsung tayang ke desainer dan memicu notifikasi/badge per ketukan, desainer mendapat kebisingan notifikasi sementara klien belum selesai mengecek seluruh halaman. Di samping itu, saat desainer mengunggah versi baru (`v2`), membawa otomatis seluruh pin `v1` ke atas kanvas `v2` (yang layout-nya kemungkinan berubah) akan membuat pin tertumpuk di koordinat yang tidak lagi relevan.
+When reviewing designs via a shared link, clients frequently drop a pin, immediately reconsider, move it elsewhere, and add 4–5 more notes before finishing their pass. Pushing every individual draft tap live to the designer would spam notifications and badges before the client even finishes reviewing the page. Similarly, uploading a new design version (`v2`) with all `v1` pins auto-copied onto `v2`'s updated layout would clutter the new canvas with misaligned pins.
 
 ## Decision
 
-1. **Batching Draft Pin untuk Klien (`submitted_at`):**
-   - Pin yang dibuat `client` via `POST /api/review/[token]/pins` disimpan dengan `submitted_at = NULL`, hanya terlihat oleh pembuatnya (`author_session_id = guestId`), **tidak** dihitung di badge `"baru"` dashboard, **tidak** masuk ringkasan WhatsApp, dan **tidak** dipancarkan ke Realtime Broadcast.
-   - Setelah selesai menandai, klien menekan `"Kirim Semua Feedback"` (`POST /api/review/[token]/pins/submit`) untuk mengisi `submitted_at = now()`, mencatat satu event `feedback_submitted`, dan memancarkan broadcast ke owner.
-   - Pin yang dibuat oleh `owner` langsung terbit (`submitted_at = now()`) tanpa mode draft.
-2. **Aturan Kanvas Bersih per Versi + Ghost Overlay `"Intip Pin v1"`:**
-   - Versi baru (`v2`, `v3`, ...) selalu dimulai dengan kanvas bersih; pin versi lama tetap melekat di `frame_id` versi asalnya.
-   - Untuk memeriksa apakah catatan versi sebelumnya sudah beres, pengguna dapat menyalakan toggle **"Intip Pin v1"** di [DesignCanvas.tsx](../../src/components/organisms/DesignCanvas.tsx) yang menampilkan pin versi sebelumnya dengan judul frame cocok sebagai overlay non-interaktif (ghost pins).
-3. **Policy Guard Terpusat (`src/lib/future/revision-policy.ts`):**
-   - Semua mutasi review dan penandaan versi melewati `assertCanCreatePin()` / `assertCanMutateReview()` yang menolak perubahan pada versi `approved` atau proyek `archived` (`409`), sekaligus menyiapkan titik perluasan untuk kuota revisi Phase 2.
+1. **Client Draft Pin Batching (`submitted_at`):**
+   - Pins created by `client` via `POST /api/review/[token]/pins` are saved with `submitted_at = NULL`, visible solely to their author (`author_session_id = guestId`), **excluded** from `"new feedback"` dashboard counts, **excluded** from WhatsApp summaries, and **never** emitted via Realtime Broadcast.
+   - Once finished reviewing, the client clicks `"Kirim Semua Feedback"` (`POST /api/review/[token]/pins/submit`) to stamp `submitted_at = now()`, record one `feedback_submitted` activity row, and broadcast to the designer.
+   - Pins created by `owner` publish immediately (`submitted_at = now()`) without draft mode.
+2. **Clean Version Canvas Rule + `"Intip Pin v1"` Ghost Overlay:**
+   - Every new version (`v2`, `v3`, ...) starts with a clean canvas; prior pins stay attached to their original `frame_id`.
+   - To check whether prior feedback was resolved, reviewers can toggle **"Intip Pin v1"** in [DesignCanvas.tsx](../../src/components/organisms/DesignCanvas.tsx), overlaying matching-title previous-version pins as non-interactive ghost markers (with optional Client Fix Confirmation checks).
+3. **Centralized Policy Guard (`src/lib/future/revision-policy.ts`):**
+   - All pin/comment mutations and version approvals pass through `assertCanCreatePin()` / `assertCanMutateReview()`, which block writes on `approved` versions or `archived` projects (`409`) and enforce revision quotas (`REVISION_QUOTA_EXCEEDED`).
 
 ## Consequences
 
-- **Positif:** Feedback klien jauh lebih terstruktur dalam satu pengiriman bermakna, privasi catatan setengah jadi terjaga, dan `v2` tidak penuh pin kedaluwarsa yang bergeser posisi.
-- **Trade-off:** Klien perlu satu klik ekstra pada CTA sticky `"Kirim Semua Feedback"` (yang sudah ditangani juga di `ApprovalDialog` jika masih ada draft saat hendak ACC).
+- **Positive:** Client feedback arrives structured in meaningful batches, half-written drafts stay private, and `v2` stays free of stale shifted pins.
+- **Trade-off:** Clients make one explicit click on the sticky submit CTA (with automatic safety handling in `ApprovalDialog` if drafts still exist when approving).
