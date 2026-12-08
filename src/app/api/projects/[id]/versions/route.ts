@@ -1,15 +1,18 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
+import { enqueueOrDispatchNotification } from "@/lib/notifications/dispatch";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
 import {
   ALLOWED_UPLOAD_MIME,
+  ALLOWED_VIDEO_MIME,
   MAX_FRAMES_PER_VERSION,
   MAX_FRAME_BYTES,
   MAX_THUMB_BYTES,
   framePath,
   isUuid,
   sniffImageMime,
+  sniffVideoMime,
   thumbPath,
 } from "@/lib/upload/design-upload";
 
@@ -21,6 +24,36 @@ interface FinalizeFrame {
   title?: string;
   width?: number;
   height?: number;
+  mediaType?: "image" | "pdf_page" | "video";
+  frameMeta?: Record<string, unknown>;
+}
+
+function sanitizeFrameMeta(
+  rawMeta: unknown,
+  thumbPathValid?: string
+): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  if (thumbPathValid) out.thumb_path = thumbPathValid;
+  if (rawMeta && typeof rawMeta === "object" && !Array.isArray(rawMeta)) {
+    const obj = rawMeta as Record<string, unknown>;
+    if (typeof obj.pageNumber === "number" && Number.isFinite(obj.pageNumber)) {
+      out.pageNumber = Math.max(1, Math.round(obj.pageNumber));
+    }
+    if (typeof obj.totalPages === "number" && Number.isFinite(obj.totalPages)) {
+      out.totalPages = Math.max(1, Math.round(obj.totalPages));
+    }
+    if (typeof obj.sourceFileName === "string" && obj.sourceFileName.trim()) {
+      out.sourceFileName = obj.sourceFileName.trim().slice(0, 120);
+    }
+    if (
+      typeof obj.durationMs === "number" &&
+      Number.isFinite(obj.durationMs) &&
+      obj.durationMs >= 0
+    ) {
+      out.durationMs = Math.round(obj.durationMs);
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /**
@@ -83,9 +116,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         return reject("Ada ID frame duplikat dalam satu upload.");
       }
       seenFrameIds.add(f.frameId);
-      const ext = Object.values(ALLOWED_UPLOAD_MIME).find(
-        (e) => f.path === framePath(projectId, versionId, f.frameId, e)
-      );
+      const allExts = [...Object.values(ALLOWED_UPLOAD_MIME), ...Object.values(ALLOWED_VIDEO_MIME)];
+      const ext = allExts.find((e) => f.path === framePath(projectId, versionId, f.frameId, e));
       if (!ext) return reject("Lokasi file tidak valid.");
       extByPath.set(f.path, ext);
     }
@@ -107,14 +139,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         return reject("Ukuran file melebihi batas maksimal 10 MB.");
     }
 
-    // 3. Content must really be an image of the declared kind.
+    // 3. Content must really be an image or video matching the declared extension.
+    const mimeExtMap: Record<string, string> = { ...ALLOWED_UPLOAD_MIME, ...ALLOWED_VIDEO_MIME };
     for (const f of frames) {
       const { data: blob, error: dlErr } = await bucket.download(f.path);
       if (dlErr || !blob) throw dlErr ?? new Error("download failed");
       const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
-      const mime = sniffImageMime(head);
-      if (!mime || ALLOWED_UPLOAD_MIME[mime] !== extByPath.get(f.path)) {
-        return reject("Salah satu file bukan gambar PNG, JPG, atau WebP yang valid.");
+      const mime = sniffImageMime(head) ?? sniffVideoMime(head);
+      if (!mime || mimeExtMap[mime] !== extByPath.get(f.path)) {
+        return reject("Salah satu file bukan gambar PNG/JPG/WebP atau video MP4/WebM yang valid.");
       }
     }
 
@@ -151,6 +184,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .limit(1);
     const nextVersionNumber = (existingVersions?.[0]?.version_number ?? 0) + 1;
     const label = `v${nextVersionNumber}`;
+    const versionMode =
+      body?.versionMode === "concept_vote" && frames.length >= 2 ? "concept_vote" : "standard";
 
     const { data: versionRow, error: verErr } = await admin
       .from("design_versions")
@@ -162,6 +197,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         label,
         notes,
         status: "in_review",
+        ...(versionMode !== "standard" ? { version_mode: versionMode } : {}),
       })
       .select("*")
       .single();
@@ -185,14 +221,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       version_id: versionId,
       project_id: projectId,
       title: (typeof f.title === "string" && f.title.trim().slice(0, 120)) || `Frame ${i + 1}`,
-      media_type: "image",
+      media_type: f.mediaType === "pdf_page" || f.mediaType === "video" ? f.mediaType : "image",
       image_path: f.path,
       width_px: Math.min(20000, Math.max(1, Math.round(Number(f.width) || 1280))),
       height_px: Math.min(40000, Math.max(1, Math.round(Number(f.height) || 800))),
       sort_order: i,
-      frame_meta: validThumbByFrame.has(f.frameId)
-        ? { thumb_path: validThumbByFrame.get(f.frameId) }
-        : null,
+      frame_meta: sanitizeFrameMeta(f.frameMeta, validThumbByFrame.get(f.frameId)),
     }));
 
     const { data: insertedFrames, error: framesErr } = await admin
@@ -215,6 +249,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     await broadcastReviewEvent(check.project.share_token, "version_created", {
       version: versionRow,
     });
+
+    void enqueueOrDispatchNotification({
+      projectId,
+      recipientKind: "client",
+      eventType: "version_uploaded",
+      title: `${check.project.title} · ${label} siap direview`,
+      body: `Desainer mengunggah ${label} (${insertedFrames?.length ?? 0} frame).`,
+      targetPath: `/r/${check.project.share_token}`,
+    }).catch(() => undefined);
 
     return NextResponse.json(
       { version: versionRow, frames: insertedFrames ?? [] },

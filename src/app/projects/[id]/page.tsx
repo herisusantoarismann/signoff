@@ -7,6 +7,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Archive, ArchiveRestore, Settings, Trash2, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
 import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
+import { NotificationOptInBar } from "@/components/molecules/NotificationOptInBar";
 import {
   ContractConfigFields,
   EMPTY_CONTRACT_DRAFT,
@@ -35,15 +36,21 @@ import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
 import { buildReleaseNotesForNextUpload } from "@/lib/utils/release-notes";
 import { latestVersionOf } from "@/lib/utils/versions";
-import { uploadDesignVersion, type VersionUploadInput } from "@/lib/upload/upload-client";
+import {
+  uploadDesignVersion,
+  uploadVoiceAttachment,
+  type VersionUploadInput,
+} from "@/lib/upload/upload-client";
 import { formatIndonesianDateTime, formatRelativeTime } from "@/lib/utils/dates";
 import { describeActivity } from "@/lib/utils/activity";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
 import type { ProposeChangeOrderInput } from "@/components/molecules/ChangeOrderModal";
+import type { RecordedVoiceNote } from "@/components/molecules/VoiceRecorderButton";
 import type {
   ApprovalSource,
   ChangeOrderRecord,
+  ConceptVoteSummary,
   PinCommentRecord,
   PinRecord,
   PinScopeStatus,
@@ -202,6 +209,7 @@ function OwnerWorkspaceInner() {
             yNorm: input.yNorm,
             wNorm: input.wNorm,
             hNorm: input.hNorm,
+            ...(typeof input.timestampMs === "number" ? { timestampMs: input.timestampMs } : {}),
             category: input.category,
             body: input.body,
           }),
@@ -373,15 +381,21 @@ function OwnerWorkspaceInner() {
     }
   }
 
-  async function handleAddReply(pinId: string, body: string) {
+  async function handleAddReply(pinId: string, body: string, audio?: RecordedVoiceNote) {
     if (!bundle) return;
     try {
+      const attachmentPath = audio
+        ? await uploadVoiceAttachment(bundle.project.share_token, audio.blob)
+        : undefined;
       const data = await apiMutate<{ comment: PinCommentRecord }>(
         `/api/review/${bundle.project.share_token}/pins/${pinId}/comments`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ body }),
+          body: JSON.stringify({
+            body,
+            ...(attachmentPath ? { attachmentPath, durationSec: audio?.durationSec } : {}),
+          }),
         }
       );
       setBundle((prev) =>
@@ -605,6 +619,55 @@ function OwnerWorkspaceInner() {
     }
   }
 
+  async function handleVoteConcept(versionId: string, frameId: string) {
+    if (!bundle) return;
+    try {
+      const res = await apiMutate<{ conceptVotes: ConceptVoteSummary[] }>(
+        `/api/review/${bundle.project.share_token}/versions/${versionId}/concept-vote`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ frameId }),
+        }
+      );
+      setBundle((prev) => (prev ? { ...prev, conceptVotes: res.conceptVotes } : prev));
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal menyimpan voting konsep.",
+        tone: "error",
+      });
+    }
+  }
+
+  async function handleSelectConceptWinner(versionId: string, frameId: string) {
+    try {
+      const res = await apiMutate<{ version: ReviewBundle["versions"][number] }>(
+        `/api/projects/${projectId}/versions/${versionId}/select-winner`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ frameId }),
+        }
+      );
+      setBundle((prev) =>
+        prev
+          ? {
+              ...prev,
+              versions: prev.versions.map((v) =>
+                v.id === versionId ? { ...v, ...res.version } : v
+              ),
+            }
+          : prev
+      );
+      showToast({ message: "Pemenang konsep ditetapkan.", tone: "success" });
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : "Gagal menetapkan pemenang.",
+        tone: "error",
+      });
+    }
+  }
+
   async function handleRenameFrame(versionId: string, frameId: string, title: string) {
     try {
       await apiMutate(`/api/projects/${projectId}/versions/${versionId}/frames`, {
@@ -823,6 +886,7 @@ function OwnerWorkspaceInner() {
         )}
       </div>
       <div className="flex items-center gap-2">
+        <NotificationOptInBar locale={bundle.project.locale ?? "id"} />
         <button
           type="button"
           onClick={() => setActivityOpen(true)}
@@ -867,6 +931,8 @@ function OwnerWorkspaceInner() {
         onChangePinStatus={handleChangePinStatus}
         onChangePinScope={handleChangePinScope}
         onTogglePinVote={handleTogglePinVote}
+        onVoteConcept={handleVoteConcept}
+        onSelectConceptWinner={handleSelectConceptWinner}
         onProposeChangeOrder={handleProposeChangeOrder}
         onDeletePin={handleDeletePin}
         onAddReply={handleAddReply}

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "SignOff Web Capture",
+  "version": "1.0.0",
+  "description": "Capture desktop & mobile screenshots plus console error telemetry straight into SignOff for client review.",
+  "permissions": ["activeTab", "scripting", "storage", "tabs"],
+  "host_permissions": ["https://*/*", "http://localhost:*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Capture to SignOff"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost:*/*"],
+      "js": ["content-capture.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

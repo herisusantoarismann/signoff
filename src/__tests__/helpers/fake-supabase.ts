@@ -86,6 +86,7 @@ export function createFakeAdmin(initial?: DbHandler) {
       gte: (c: string, v: unknown) => ((state.gteFilters[c] = v), chain),
       gt: (c: string, v: unknown) => ((state.gteFilters[`>${c}`] = v), chain),
       lt: (c: string, v: unknown) => ((state.ltFilters[c] = v), chain),
+      lte: (c: string, v: unknown) => ((state.ltFilters[`<=${c}`] = v), chain),
       order: (c: string) => (state.orders.push(c), chain),
       limit: () => chain,
       range: () => chain,

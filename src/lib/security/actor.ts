@@ -8,6 +8,7 @@ import { normalizeContractConfig } from "@/lib/future/contract-quota";
 import { normalizeLocale } from "@/lib/i18n";
 import type {
   ChangeOrderRecord,
+  ConceptVoteSummary,
   DesignFrameRecord,
   DesignVersionRecord,
   PinCommentRecord,
@@ -92,53 +93,68 @@ export async function buildReviewBundle(
 ): Promise<ReviewBundle> {
   const admin = createAdminSupabaseClient();
 
-  const [profileRes, versionsRes, framesRes, pinsRes, commentsRes, actRes, coRes, votesRes] =
-    await Promise.all([
-      admin.from("profiles").select("studio_name").eq("id", project.owner_id).maybeSingle(),
-      admin
-        .from("design_versions")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("version_number", { ascending: true }),
-      admin
-        .from("design_frames")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("sort_order", { ascending: true }),
-      admin
-        .from("pins")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("pin_number", { ascending: true }),
-      admin
-        .from("pin_comments")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("created_at", { ascending: true }),
-      admin
-        .from("project_activity")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("created_at", { ascending: false })
-        .limit(50),
-      admin
-        .from("change_orders")
-        .select("*")
-        .eq("project_id", project.id)
-        .order("created_at", { ascending: false }),
-      admin.from("pin_votes").select("pin_id, voter_key").eq("project_id", project.id),
-    ]);
+  const [
+    profileRes,
+    versionsRes,
+    framesRes,
+    pinsRes,
+    commentsRes,
+    actRes,
+    coRes,
+    votesRes,
+    conceptVotesRes,
+  ] = await Promise.all([
+    admin.from("profiles").select("studio_name").eq("id", project.owner_id).maybeSingle(),
+    admin
+      .from("design_versions")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("version_number", { ascending: true }),
+    admin
+      .from("design_frames")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("sort_order", { ascending: true }),
+    admin
+      .from("pins")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("pin_number", { ascending: true }),
+    admin
+      .from("pin_comments")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("created_at", { ascending: true }),
+    admin
+      .from("project_activity")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    admin
+      .from("change_orders")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("created_at", { ascending: false }),
+    admin.from("pin_votes").select("pin_id, voter_key").eq("project_id", project.id),
+    admin.from("concept_votes").select("frame_id, voter_key").eq("project_id", project.id),
+  ]);
 
   const rawFrames = (framesRes.data ?? []) as DesignFrameRecord[];
+  const rawCommentsAll = (commentsRes.data ?? []) as PinCommentRecord[];
   const thumbPathOf = (f: DesignFrameRecord) => {
     const p = (f.frame_meta as { thumb_path?: unknown } | null)?.thumb_path;
     return typeof p === "string" ? p : null;
   };
   let signedUrlMap = new Map<string, string>();
-  if (rawFrames.length > 0) {
+  const attachmentPaths = rawCommentsAll
+    .map((c) => (c.deleted_at ? null : c.attachment_path))
+    .filter((p): p is string => Boolean(p));
+  if (rawFrames.length > 0 || attachmentPaths.length > 0) {
     const paths = [
       ...rawFrames.map((f) => f.image_path),
       ...rawFrames.map(thumbPathOf).filter((p): p is string => Boolean(p)),
+      ...attachmentPaths,
     ];
     const { data: signed } = await admin.storage
       .from("design-assets")
@@ -172,10 +188,15 @@ export async function buildReviewBundle(
 
   const visiblePinIds = new Set(visiblePins.map((p) => p.id));
   const commentsByPin = new Map<string, PinCommentRecord[]>();
-  for (const c of (commentsRes.data ?? []) as PinCommentRecord[]) {
+  for (const c of rawCommentsAll) {
     if (!visiblePinIds.has(c.pin_id)) continue;
     const list = commentsByPin.get(c.pin_id) ?? [];
-    list.push(c);
+    list.push({
+      ...c,
+      ...(c.attachment_path && !c.deleted_at
+        ? { attachment_url: signedUrlMap.get(c.attachment_path) }
+        : {}),
+    });
     commentsByPin.set(c.pin_id, list);
   }
 
@@ -198,6 +219,22 @@ export async function buildReviewBundle(
     vote_count: voteCounts.get(p.id) ?? 0,
     viewer_has_voted: viewerVotedPins.has(p.id),
   }));
+
+  const conceptVoteCounts = new Map<string, number>();
+  const viewerVotedConcepts = new Set<string>();
+  for (const row of (conceptVotesRes?.data ?? []) as { frame_id: string; voter_key: string }[]) {
+    conceptVoteCounts.set(row.frame_id, (conceptVoteCounts.get(row.frame_id) ?? 0) + 1);
+    if (row.voter_key === actorVoterKey) {
+      viewerVotedConcepts.add(row.frame_id);
+    }
+  }
+  const conceptVotes: ConceptVoteSummary[] = rawFrames
+    .filter((f) => conceptVoteCounts.has(f.id) || viewerVotedConcepts.has(f.id))
+    .map((f) => ({
+      frame_id: f.id,
+      count: conceptVoteCounts.get(f.id) ?? 0,
+      viewer_voted: viewerVotedConcepts.has(f.id),
+    }));
 
   const changeOrders: ChangeOrderRecord[] = ((coRes.data ?? []) as ChangeOrderRecord[]).map(
     (co) => ({
@@ -227,5 +264,6 @@ export async function buildReviewBundle(
     pins,
     activities: (actRes.data ?? []) as ProjectActivityRecord[],
     changeOrders,
+    conceptVotes,
   };
 }

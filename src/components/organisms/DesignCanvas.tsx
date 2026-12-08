@@ -19,6 +19,7 @@ import {
   computePinDisplayOffsets,
   dragRectToNormalizedBox,
 } from "@/lib/canvas/coordinates";
+import { formatTimecode } from "@/lib/canvas/timecode";
 import {
   PIN_CATEGORY_LABELS,
   PIN_STATUS_LABELS,
@@ -39,6 +40,7 @@ export interface PendingPinInput {
   yNorm: number;
   wNorm?: number;
   hNorm?: number;
+  timestampMs?: number | null;
   category: PinCategory;
   body: string;
   clientMeta: ClientMetaSnapshot;
@@ -113,6 +115,7 @@ export function DesignCanvas({
 }: DesignCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const [zoom, setZoom] = useState<number>(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -148,6 +151,7 @@ export function DesignCanvas({
     yNorm: number;
     wNorm?: number;
     hNorm?: number;
+    timestampMs?: number | null;
   } | null>(null);
   const [composerCategory, setComposerCategory] = useState<PinCategory>("layout");
   const [composerBody, setComposerBody] = useState("");
@@ -232,6 +236,10 @@ export function DesignCanvas({
     if (!selectedPinId || !stageRef.current || !surfaceRef.current) return;
     const pin = pins.find((p) => p.id === selectedPinId);
     if (!pin) return;
+    if (frame?.media_type === "video" && typeof pin.timestamp_ms === "number" && videoRef.current) {
+      videoRef.current.pause?.();
+      videoRef.current.currentTime = pin.timestamp_ms / 1000;
+    }
     const stage = stageRef.current;
     const surface = surfaceRef.current;
     const targetX = pin.x_norm * surface.offsetWidth * zoom - stage.clientWidth / 2;
@@ -241,7 +249,7 @@ export function DesignCanvas({
       top: Math.max(0, targetY),
       behavior: "smooth",
     });
-  }, [selectedPinId, focusTrigger, pins, zoom]);
+  }, [selectedPinId, focusTrigger, pins, zoom, frame?.media_type]);
 
   const visiblePins = pins.filter((p) => !(hideResolved && p.status === "resolved"));
   const offsets = computePinDisplayOffsets(visiblePins);
@@ -298,18 +306,30 @@ export function DesignCanvas({
 
     const rect = surfaceRef.current.getBoundingClientRect();
 
+    const captureVideoTimestamp = () => {
+      if (frame?.media_type !== "video" || !videoRef.current) return null;
+      videoRef.current.pause?.();
+      const ct = videoRef.current.currentTime;
+      return typeof ct === "number" && Number.isFinite(ct) ? Math.max(0, Math.round(ct * 1000)) : 0;
+    };
+
     if (effectiveTool === "box" && dragBoxStart) {
       const selection = dragRectToNormalizedBox(dragBoxStart, { x: e.clientX, y: e.clientY }, rect);
       setDragBoxStart(null);
       setDragBoxCur(null);
-      setComposer(selection);
+      setComposer({ ...selection, timestampMs: captureVideoTimestamp() });
       setComposerBody("");
       return;
     }
 
     if (effectiveTool === "pin") {
       const pt = clientPointToNormalized(e.clientX, e.clientY, rect);
-      setComposer({ kind: "point", xNorm: pt.xNorm, yNorm: pt.yNorm });
+      setComposer({
+        kind: "point",
+        xNorm: pt.xNorm,
+        yNorm: pt.yNorm,
+        timestampMs: captureVideoTimestamp(),
+      });
       setComposerBody("");
     }
   }
@@ -325,6 +345,7 @@ export function DesignCanvas({
         yNorm: composer.yNorm,
         wNorm: composer.wNorm,
         hNorm: composer.hNorm,
+        ...(typeof composer.timestampMs === "number" ? { timestampMs: composer.timestampMs } : {}),
         category: composerCategory,
         body: composerBody.trim(),
         clientMeta: captureClientMeta(),
@@ -346,6 +367,11 @@ export function DesignCanvas({
         <div className="mb-2 flex items-center justify-between">
           <span className={mobile ? "text-sm font-bold" : "text-xs font-bold"}>
             {composer.kind === "box" ? "Catatan area" : "Pin baru"}
+            {typeof composer.timestampMs === "number" && (
+              <span className="font-mono-data ml-1.5 rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-bold text-[#F3F3EF]">
+                @ {formatTimecode(composer.timestampMs)}
+              </span>
+            )}
           </span>
           {!mobile && (
             <span className="text-[11px] text-[#52524E]">{lockedReason || "Esc untuk batal"}</span>
@@ -471,6 +497,17 @@ export function DesignCanvas({
                   Muat ulang gambar
                 </button>
               </div>
+            ) : frame.media_type === "video" ? (
+              <video
+                key={`${frame.id}-${imgRetryKey}`}
+                ref={videoRef}
+                src={imageSrc}
+                controls
+                playsInline
+                onLoadedMetadata={() => setImgState({ key: imageKey, status: "ready" })}
+                onError={() => setImgState({ key: imageKey, status: "error" })}
+                className="block w-full rounded-md bg-black"
+              />
             ) : (
               <img
                 key={`${frame.id}-${imgRetryKey}`}

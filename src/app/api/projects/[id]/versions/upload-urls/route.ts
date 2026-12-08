@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
 import {
-  ALLOWED_UPLOAD_MIME,
+  allowedUploadExtension,
   framePath,
   thumbPath,
   validatePlannedUploads,
@@ -44,8 +44,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }[] = [];
 
     for (const file of files!) {
+      const ext = allowedUploadExtension(file.type)!;
       const frameId = crypto.randomUUID();
-      const path = framePath(projectId, versionId, frameId, ALLOWED_UPLOAD_MIME[file.type]);
+      const path = framePath(projectId, versionId, frameId, ext);
       const thumb = thumbPath(projectId, versionId, frameId);
       const bucket = admin.storage.from("design-assets");
       const [main, small] = await Promise.all([

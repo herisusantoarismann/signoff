@@ -1,11 +1,30 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
+import { enqueueOrDispatchNotification } from "@/lib/notifications/dispatch";
 import { assertCanMutateReview } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
 import { assertGuestNotFlooding, cleanCommentBody } from "@/lib/security/input-limits";
+import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, sniffAudioMime } from "@/lib/upload/design-upload";
 import type { DesignVersionRecord } from "@/lib/domain/types";
+
+function formatVoiceNoteFallback(durationSec: unknown): string {
+  if (typeof durationSec === "number" && Number.isFinite(durationSec) && durationSec > 0) {
+    const clamped = Math.min(MAX_AUDIO_SECONDS, Math.round(durationSec));
+    const mins = Math.floor(clamped / 60);
+    const secs = String(clamped % 60).padStart(2, "0");
+    return `Voice note (${mins}:${secs})`;
+  }
+  return "Voice note";
+}
+
+function isValidAudioAttachmentPath(projectId: string, value: string): boolean {
+  if (value.includes("..")) return false;
+  const prefix = `projects/${projectId}/audio/`;
+  if (!value.startsWith(prefix)) return false;
+  return /\.(webm|ogg|m4a)$/.test(value);
+}
 
 export async function POST(
   req: NextRequest,
@@ -20,7 +39,18 @@ export async function POST(
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Payload JSON tidak valid." }, { status: 400 });
     }
-    const commentText = cleanCommentBody(body.body);
+    const rawAttachmentPath =
+      typeof body.attachmentPath === "string" ? body.attachmentPath.trim() : "";
+    const rawText = typeof body.body === "string" ? body.body.trim() : "";
+    const commentText =
+      rawText.length > 0 || !rawAttachmentPath
+        ? cleanCommentBody(body.body)
+        : formatVoiceNoteFallback(body.durationSec);
+
+    if (rawAttachmentPath && !isValidAudioAttachmentPath(ctx.project.id, rawAttachmentPath)) {
+      return NextResponse.json({ error: "Path lampiran audio tidak valid." }, { status: 400 });
+    }
+
     if (ctx.actor.role === "client" && ctx.actor.guestId) {
       await assertGuestNotFlooding(ctx.project.id, ctx.actor.guestId);
     }
@@ -60,20 +90,57 @@ export async function POST(
       actorRole: ctx.actor.role,
     });
 
+    if (rawAttachmentPath) {
+      const { data: fileBlob, error: dlErr } = await admin.storage
+        .from("design-assets")
+        .download(rawAttachmentPath);
+      if (dlErr || !fileBlob) {
+        return NextResponse.json({ error: "Lampiran audio tidak ditemukan." }, { status: 400 });
+      }
+      const bytes = new Uint8Array(await fileBlob.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_AUDIO_BYTES || !sniffAudioMime(bytes)) {
+        await admin.storage
+          .from("design-assets")
+          .remove([rawAttachmentPath])
+          .catch(() => undefined);
+        return NextResponse.json(
+          { error: "File audio tidak valid atau terlalu besar." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      pin_id: pinId,
+      project_id: ctx.project.id,
+      author_name: ctx.actor.name,
+      author_role: ctx.actor.role,
+      author_session_id: ctx.actor.guestId ?? null,
+      body: commentText,
+    };
+    if (rawAttachmentPath) {
+      insertPayload.attachment_path = rawAttachmentPath;
+      insertPayload.attachment_kind = "audio";
+    }
+
     const { data: comment, error } = await admin
       .from("pin_comments")
-      .insert({
-        pin_id: pinId,
-        project_id: ctx.project.id,
-        author_name: ctx.actor.name,
-        author_role: ctx.actor.role,
-        author_session_id: ctx.actor.guestId ?? null,
-        body: commentText,
-      })
+      .insert(insertPayload)
       .select("*")
       .single();
 
     if (error) throw error;
+
+    let responseComment = comment;
+    if (rawAttachmentPath && comment) {
+      const { data: signed } = await admin.storage
+        .from("design-assets")
+        .createSignedUrl(rawAttachmentPath, 60 * 60);
+      responseComment = {
+        ...comment,
+        attachment_url: signed?.signedUrl ?? null,
+      };
+    }
 
     await admin.from("project_activity").insert({
       project_id: ctx.project.id,
@@ -86,7 +153,19 @@ export async function POST(
       comment,
     });
 
-    return NextResponse.json({ comment }, { status: 201 });
+    void enqueueOrDispatchNotification({
+      projectId: ctx.project.id,
+      recipientKind: ctx.actor.role === "owner" ? "client" : "owner",
+      eventType: "comment_added",
+      title: `Balasan baru di Pin #${pin.pin_number}`,
+      body: `${ctx.actor.name}: ${commentText.slice(0, 80)}`,
+      targetPath:
+        ctx.actor.role === "owner"
+          ? `/r/${ctx.project.share_token}?pin=${pinId}`
+          : `/projects/${ctx.project.id}?pin=${pinId}`,
+    }).catch(() => undefined);
+
+    return NextResponse.json({ comment: responseComment }, { status: 201 });
   } catch (err) {
     return handleApiError(err);
   }

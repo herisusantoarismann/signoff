@@ -4,14 +4,22 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Trash2, UploadCloud } from "lucide-react";
 import { InlineError } from "@/components/atoms/InlineError";
 import type { VersionUploadInput } from "@/lib/upload/upload-client";
+import type { VersionMode } from "@/lib/domain/types";
+import { formatTimecode } from "@/lib/canvas/timecode";
+import { isPdfFile, renderPdfToFrames } from "@/lib/upload/pdf-pages";
 import {
   ALLOWED_UPLOAD_MIME,
+  ALLOWED_VIDEO_MIME,
   MAX_FRAMES_PER_VERSION,
   MAX_FRAME_BYTES,
 } from "@/lib/upload/design-upload";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 
-const ACCEPTED_TYPES = new Set(Object.keys(ALLOWED_UPLOAD_MIME));
+const ACCEPTED_TYPES = new Set([
+  ...Object.keys(ALLOWED_UPLOAD_MIME),
+  ...Object.keys(ALLOWED_VIDEO_MIME),
+]);
+const VIDEO_TYPES = new Set(Object.keys(ALLOWED_VIDEO_MIME));
 const MAX_BYTES = MAX_FRAME_BYTES;
 
 interface QueuedFrame {
@@ -21,6 +29,8 @@ interface QueuedFrame {
   previewUrl: string;
   width: number;
   height: number;
+  mediaType?: "image" | "pdf_page" | "video";
+  frameMeta?: Record<string, unknown>;
 }
 
 interface VersionUploadModalProps {
@@ -41,6 +51,23 @@ function readImageDimensions(url: string): Promise<{ width: number; height: numb
   });
 }
 
+function readVideoMetadata(
+  url: string
+): Promise<{ width: number; height: number; durationMs: number }> {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () =>
+      resolve({
+        width: video.videoWidth || 1280,
+        height: video.videoHeight || 720,
+        durationMs: Number.isFinite(video.duration) ? Math.round(video.duration * 1000) : 0,
+      });
+    video.onerror = () => resolve({ width: 1280, height: 720, durationMs: 0 });
+    video.src = url;
+  });
+}
+
 export function VersionUploadModal({
   open,
   nextVersionNumber,
@@ -50,8 +77,10 @@ export function VersionUploadModal({
 }: VersionUploadModalProps) {
   const [frames, setFrames] = useState<QueuedFrame[]>([]);
   const [notes, setNotes] = useState(initialNotes);
+  const [versionMode, setVersionMode] = useState<VersionMode>("standard");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [renderingPdfStatus, setRenderingPdfStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const framesRef = useRef<QueuedFrame[]>([]);
@@ -67,7 +96,9 @@ export function VersionUploadModal({
   useEffect(() => {
     if (open) {
       setNotes(initialNotes);
+      setVersionMode("standard");
       setWarnings([]);
+      setRenderingPdfStatus(null);
       setError(null);
     }
   }, [open, initialNotes]);
@@ -78,8 +109,53 @@ export function VersionUploadModal({
     const currentCount = framesRef.current.length;
 
     for (const file of Array.from(fileList)) {
+      if (isPdfFile(file)) {
+        const remaining = MAX_FRAMES_PER_VERSION - (currentCount + added.length);
+        if (remaining <= 0) {
+          nextWarnings.push(
+            `Maksimal ${MAX_FRAMES_PER_VERSION} frame per versi. "${file.name}" tidak ditambahkan.`
+          );
+          continue;
+        }
+        try {
+          setRenderingPdfStatus(`Merender PDF "${file.name}"...`);
+          const res = await renderPdfToFrames(file, remaining, (p, total) => {
+            setRenderingPdfStatus(`Merender PDF "${file.name}" (${p}/${total})...`);
+          });
+          res.frames.forEach((pf) => {
+            const previewUrl = URL.createObjectURL(pf.file);
+            added.push({
+              id: `q-pdf-${Date.now()}-${pf.pageNumber}-${Math.random().toString(36).slice(2, 6)}`,
+              file: pf.file,
+              title: pf.title,
+              previewUrl,
+              width: pf.width,
+              height: pf.height,
+              mediaType: "pdf_page",
+              frameMeta: {
+                pageNumber: pf.pageNumber,
+                totalPages: pf.totalPages,
+                sourceFileName: pf.sourceFileName,
+              },
+            });
+          });
+          if (res.truncatedCount > 0) {
+            nextWarnings.push(
+              `PDF "${file.name}" memiliki ${res.totalPages} halaman; ${res.truncatedCount} halaman terakhir dilewati karena batas ${MAX_FRAMES_PER_VERSION} frame.`
+            );
+          }
+        } catch (err) {
+          nextWarnings.push(
+            err instanceof Error ? err.message : `Gagal memproses PDF "${file.name}".`
+          );
+        } finally {
+          setRenderingPdfStatus(null);
+        }
+        continue;
+      }
+
       if (!ACCEPTED_TYPES.has(file.type)) {
-        nextWarnings.push(`"${file.name}" ditolak. Gunakan PNG, JPG, atau WebP.`);
+        nextWarnings.push(`"${file.name}" ditolak. Gunakan PNG, JPG, WebP, atau PDF.`);
         continue;
       }
       if (file.size > MAX_BYTES) {
@@ -93,17 +169,32 @@ export function VersionUploadModal({
         continue;
       }
       const previewUrl = URL.createObjectURL(file);
-      const dims = await readImageDimensions(previewUrl);
+      const isVideo = VIDEO_TYPES.has(file.type);
       const baseTitle =
         file.name.replace(/\.[^.]+$/, "") || `Frame ${currentCount + added.length + 1}`;
-      added.push({
-        id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        file,
-        title: baseTitle,
-        previewUrl,
-        width: dims.width,
-        height: dims.height,
-      });
+      if (isVideo) {
+        const meta = await readVideoMetadata(previewUrl);
+        added.push({
+          id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          file,
+          title: baseTitle,
+          previewUrl,
+          width: meta.width,
+          height: meta.height,
+          mediaType: "video",
+          frameMeta: { durationMs: meta.durationMs },
+        });
+      } else {
+        const dims = await readImageDimensions(previewUrl);
+        added.push({
+          id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          file,
+          title: baseTitle,
+          previewUrl,
+          width: dims.width,
+          height: dims.height,
+        });
+      }
     }
 
     setWarnings(nextWarnings);
@@ -165,11 +256,14 @@ export function VersionUploadModal({
     try {
       await onSubmitUpload({
         notes: notes.trim(),
+        ...(frames.length >= 2 && versionMode !== "standard" ? { versionMode } : {}),
         frames: frames.map((fr) => ({
           file: fr.file,
           title: fr.title.trim() || "Frame",
           width: fr.width,
           height: fr.height,
+          ...(fr.mediaType ? { mediaType: fr.mediaType } : {}),
+          ...(fr.frameMeta ? { frameMeta: fr.frameMeta } : {}),
         })),
       });
       frames.forEach((f) => URL.revokeObjectURL(f.previewUrl));
@@ -213,8 +307,9 @@ export function VersionUploadModal({
           Upload versi baru (<span className="font-mono-data">v{nextVersionNumber}</span>)
         </h2>
         <p className="mt-1 text-xs text-[#52524E]">
-          Seret file <span className="font-mono-data">PNG/JPG/WebP</span> (maks 10 MB), pilih file,
-          atau tekan <span className="font-mono-data">Ctrl+V</span> dari clipboard.
+          Seret file <span className="font-mono-data">PNG/JPG/WebP</span> (maks 10 MB) atau{" "}
+          <span className="font-mono-data">PDF</span> multi-halaman (maks 25 MB), pilih file, atau
+          tekan <span className="font-mono-data">Ctrl+V</span> dari clipboard.
         </p>
 
         <label
@@ -229,17 +324,28 @@ export function VersionUploadModal({
         >
           <UploadCloud className="mb-2 h-6 w-6 text-[#52524E]" />
           <span className="text-sm font-semibold">Klik pilih gambar atau seret ke sini</span>
-          <span className="mt-0.5 text-xs text-[#787872]">Bisa langsung Ctrl+V screenshot</span>
+          <span className="mt-0.5 text-xs text-[#787872]">
+            Mendukung PDF multi-halaman, klip video MP4/WebM &amp; Ctrl+V screenshot
+          </span>
           <input
             type="file"
             multiple
-            accept="image/png,image/jpeg,image/webp"
+            accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,video/mp4,video/webm"
             className="hidden"
             onChange={(e) => {
               if (e.target.files) void addFiles(e.target.files);
             }}
           />
         </label>
+
+        {renderingPdfStatus && (
+          <p
+            role="status"
+            className="mt-2 rounded border border-[#C9C9C0] bg-[#FAFAF8] px-3 py-2 text-xs font-medium text-[#141414]"
+          >
+            {renderingPdfStatus}
+          </p>
+        )}
 
         {warnings.length > 0 && (
           <div
@@ -266,11 +372,30 @@ export function VersionUploadModal({
                 key={fr.id}
                 className="flex items-center gap-2.5 rounded border border-[#DFDFD8] bg-[#FAFAF8] p-2"
               >
-                <img
-                  src={fr.previewUrl}
-                  alt={fr.title}
-                  className="h-11 w-14 shrink-0 rounded object-cover"
-                />
+                {fr.mediaType === "video" ? (
+                  <video
+                    src={fr.previewUrl}
+                    muted
+                    className="h-11 w-14 shrink-0 rounded bg-black object-cover"
+                  />
+                ) : (
+                  <img
+                    src={fr.previewUrl}
+                    alt={fr.title}
+                    className="h-11 w-14 shrink-0 rounded object-cover"
+                  />
+                )}
+                {fr.mediaType === "video" && (
+                  <span className="font-mono-data shrink-0 rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-bold text-[#F3F3EF]">
+                    VIDEO {formatTimecode(Number(fr.frameMeta?.durationMs ?? 0))}
+                  </span>
+                )}
+                {fr.mediaType === "pdf_page" && fr.frameMeta && (
+                  <span className="font-mono-data shrink-0 rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-bold text-[#F3F3EF]">
+                    PDF {String(fr.frameMeta.pageNumber ?? "")}/
+                    {String(fr.frameMeta.totalPages ?? "")}
+                  </span>
+                )}
                 <input
                   value={fr.title}
                   onChange={(e) =>
@@ -315,6 +440,38 @@ export function VersionUploadModal({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {frames.length >= 2 && (
+          <div className="mt-3 rounded border border-[#DFDFD8] bg-[#FAFAF8] p-2.5">
+            <p className="text-xs font-semibold text-[#141414]">Mode review versi</p>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={versionMode === "standard"}
+                onClick={() => setVersionMode("standard")}
+                className={`rounded border px-2.5 py-1 text-xs font-semibold ${
+                  versionMode === "standard"
+                    ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
+                    : "border-[#C9C9C0] bg-white text-[#52524E]"
+                }`}
+              >
+                Revisi Standar
+              </button>
+              <button
+                type="button"
+                aria-pressed={versionMode === "concept_vote"}
+                onClick={() => setVersionMode("concept_vote")}
+                className={`rounded border px-2.5 py-1 text-xs font-semibold ${
+                  versionMode === "concept_vote"
+                    ? "border-[#141414] bg-[#141414] text-[#F3F3EF]"
+                    : "border-[#C9C9C0] bg-white text-[#52524E]"
+                }`}
+              >
+                Voting Konsep A/B
+              </button>
+            </div>
           </div>
         )}
 

@@ -292,3 +292,26 @@ export function assertCanVerifyPinFix(ctx: {
     );
   }
 }
+
+export function assertCanVoteConcept(ctx: {
+  project: Pick<ProjectRecord, "archived_at">;
+  version: Pick<DesignVersionRecord, "status" | "label" | "version_mode">;
+}): void {
+  if (ctx.project.archived_at) {
+    throw new PolicyError("PROJECT_ARCHIVED", "Proyek ini sudah diarsip, voting ditutup.", 409);
+  }
+  if (ctx.version.status === "approved") {
+    throw new PolicyError(
+      "VERSION_APPROVED_LOCKED",
+      `Versi ${ctx.version.label} sudah di-ACC.`,
+      409
+    );
+  }
+  if (ctx.version.version_mode !== "concept_vote") {
+    throw new PolicyError(
+      "NOT_CONCEPT_VOTE_VERSION",
+      `Versi ${ctx.version.label} bukan versi voting konsep A/B.`,
+      409
+    );
+  }
+}

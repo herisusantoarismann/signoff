@@ -8,6 +8,8 @@ import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
+import { ExtensionTokenCard } from "@/components/molecules/ExtensionTokenCard";
+import { IntegrationsCard } from "@/components/molecules/IntegrationsCard";
 
 const NETWORK_ERROR = "Koneksi gagal. Coba lagi.";
 
@@ -229,6 +231,10 @@ export default function SettingsPage() {
             Keluar dari semua perangkat
           </button>
         </div>
+
+        <ExtensionTokenCard />
+
+        <IntegrationsCard />
 
         <div className="rounded-lg border-2 border-[#141414] bg-white p-5">
           <h2 className="flex items-center gap-2 text-base font-bold">

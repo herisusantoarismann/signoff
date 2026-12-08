@@ -29,6 +29,8 @@ import {
   demoTogglePinVote,
   demoUploadVersion,
   demoVerifyPinFix,
+  demoVoteConcept,
+  demoSelectConceptWinner,
   loadDemoBundle,
   resetDemoBundle,
 } from "@/lib/demo/demo-store";
@@ -147,9 +149,17 @@ function DemoWorkspaceInner() {
     runClientAction(() => demoDeletePin(bundle, pinId), "Gagal menghapus pin.", true);
   }
 
-  async function handleAddReply(pinId: string, body: string) {
+  async function handleAddReply(
+    pinId: string,
+    body: string,
+    audio?: { blob: Blob; durationSec: number; previewUrl: string }
+  ) {
     if (!bundle) return;
-    runClientAction(() => demoAddReply(bundle, pinId, body), "Gagal mengirim balasan.", true);
+    runClientAction(
+      () => demoAddReply(bundle, pinId, body, audio),
+      "Gagal mengirim balasan.",
+      true
+    );
   }
 
   async function handleEditComment(commentId: string, body: string) {
@@ -256,6 +266,22 @@ function DemoWorkspaceInner() {
     runClientAction(() => demoTogglePinVote(bundle, pinId), "Gagal memberi vote pin.");
   }
 
+  async function handleVoteConcept(versionId: string, frameId: string) {
+    if (!bundle) return;
+    runClientAction(
+      () => demoVoteConcept(bundle, versionId, frameId),
+      "Gagal memberi voting konsep."
+    );
+  }
+
+  async function handleSelectConceptWinner(versionId: string, frameId: string) {
+    if (!bundle) return;
+    runOwnerAction(
+      () => demoSelectConceptWinner(bundle, versionId, frameId),
+      "Pemenang konsep ditetapkan."
+    );
+  }
+
   async function handleVerifyPinFix(
     pinId: string,
     decision: "confirmed" | "rejected",
@@ -352,6 +378,8 @@ function DemoWorkspaceInner() {
         onChangePinStatus={handleChangePinStatus}
         onChangePinScope={isOwnerRole ? handleChangePinScope : undefined}
         onTogglePinVote={handleTogglePinVote}
+        onVoteConcept={handleVoteConcept}
+        onSelectConceptWinner={handleSelectConceptWinner}
         onVerifyPinFix={role === "client" ? handleVerifyPinFix : undefined}
         onProposeChangeOrder={isOwnerRole ? handleProposeChangeOrder : undefined}
         onRespondChangeOrder={role === "client" ? handleRespondChangeOrder : undefined}

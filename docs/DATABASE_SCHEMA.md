@@ -54,52 +54,55 @@ RLS: an owner can read and update only their own row (`auth.uid() = id`). The re
 | `approval_method`    | `text` NULLABLE                              | `'client_link'` (client approved in SignOff) \| `'owner_recorded'` (owner recorded an approval given elsewhere)         |
 | `approval_source`    | `text` NULLABLE                              | For `owner_recorded` only: `'whatsapp' \| 'email' \| 'meeting' \| 'other'`                                              |
 | `approval_note`      | `text` NULLABLE                              | Optional owner note for `owner_recorded` (e.g. "ACC di chat 26 Nov, 14.10")                                             |
+| `version_mode`       | `text` NOT NULL DEFAULT `'standard'`         | **Phase 3.2 Active:** `'standard' \| 'concept_vote'`                                                                    |
+| `winning_frame_id`   | `uuid` NULLABLE                              | **Phase 3.2 Active:** FK → `design_frames(id)` (`ON DELETE SET NULL`), selected winning concept                         |
 | `created_at`         | `timestamptz` DEFAULT `now()`                |                                                                                                                         |
 
 Constraints: `UNIQUE (project_id, version_number)`; `CHECK (status IN ('in_review','changes_requested','approved'))`; `CHECK ((status = 'approved') = (approval_method IS NOT NULL))`; `CHECK (approval_source IS NULL OR approval_method = 'owner_recorded')`.
 
 ### `design_frames`
 
-| Column       | Type                                                   | Notes                                                  |
-| ------------ | ------------------------------------------------------ | ------------------------------------------------------ |
-| `id`         | `uuid` PK                                              |                                                        |
-| `version_id` | `uuid` FK → `design_versions(id)` ON DELETE CASCADE    |                                                        |
-| `project_id` | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server (RLS, queries, Broadcast)  |
-| `title`      | `text` NOT NULL                                        | e.g., `"01 - Hero Desktop"`                            |
-| `media_type` | `text` NOT NULL DEFAULT `'image'`                      | **Phase 3 Hook:** `'image' \| 'pdf_page' \| 'video'`   |
-| `image_path` | `text` NOT NULL                                        | Storage object path inside `design-assets`             |
-| `width_px`   | `int` NOT NULL                                         | Original intrinsic width                               |
-| `height_px`  | `int` NOT NULL                                         | Original intrinsic height                              |
-| `frame_meta` | `jsonb` NULLABLE                                       | **Phase 3 Hook:** e.g. PDF page number, video duration |
-| `sort_order` | `int` NOT NULL DEFAULT `0`                             | Display ordering                                       |
+| Column       | Type                                                   | Notes                                                                                                          |
+| ------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `id`         | `uuid` PK                                              |                                                                                                                |
+| `version_id` | `uuid` FK → `design_versions(id)` ON DELETE CASCADE    |                                                                                                                |
+| `project_id` | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server (RLS, queries, Broadcast)                                                          |
+| `title`      | `text` NOT NULL                                        | e.g., `"01 - Hero Desktop"`                                                                                    |
+| `media_type` | `text` NOT NULL DEFAULT `'image'`                      | **Phase 3 Active:** `'image' \| 'pdf_page' \| 'video'`                                                         |
+| `image_path` | `text` NOT NULL                                        | Storage object path inside `design-assets`                                                                     |
+| `width_px`   | `int` NOT NULL                                         | Original intrinsic width                                                                                       |
+| `height_px`  | `int` NOT NULL                                         | Original intrinsic height                                                                                      |
+| `frame_meta` | `jsonb` NULLABLE                                       | **Phase 3 Active:** PDF `{ pageNumber, totalPages }`, Extension `{ sourceUrl, viewport, consoleErrors }`, etc. |
+| `sort_order` | `int` NOT NULL DEFAULT `0`                             | Display ordering                                                                                               |
 
 Constraints: `CHECK (media_type IN ('image','pdf_page','video'))`.
 
 ### `pins`
 
-| Column                    | Type                                                   | Notes                                                                                          |
-| ------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `id`                      | `uuid` PK                                              |                                                                                                |
-| `frame_id`                | `uuid` FK → `design_frames(id)` ON DELETE CASCADE      |                                                                                                |
-| `project_id`              | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server                                                                    |
-| `pin_number`              | `int` NOT NULL                                         | Sequential per `frame_id` (`1, 2, 3...`), assigned only by `create_pin(...)`                   |
-| `kind`                    | `text` NOT NULL DEFAULT `'point'`                      | `'point' \| 'box'`                                                                             |
-| `category`                | `text` NOT NULL DEFAULT `'general'`                    | `'copy' \| 'layout' \| 'visual' \| 'bug' \| 'general'`                                         |
-| `x_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
-| `y_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                   |
-| `w_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
-| `h_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                               |
-| `status`                  | `text` NOT NULL DEFAULT `'open'`                       | `'open' \| 'in_progress' \| 'resolved'`                                                        |
-| `scope_status`            | `text` NOT NULL DEFAULT `'in_scope'`                   | **Phase 2.2 Active:** `'in_scope' \| 'out_of_scope'`                                           |
-| `visibility`              | `text` NOT NULL DEFAULT `'public'`                     | **Phase 4 Hook:** `'public' \| 'internal_team'`                                                |
-| `client_meta`             | `jsonb` NULLABLE                                       | Browser viewport/device snapshot (`{ viewport, userAgentShort }`)                              |
-| `author_name`             | `text` NOT NULL                                        | Display name of creator                                                                        |
-| `author_role`             | `text` NOT NULL                                        | `'owner' \| 'client'`                                                                          |
-| `author_session_id`       | `uuid` NULLABLE                                        | `guestId` from the guest cookie (null for owner); used to show draft pins only to their author |
-| `submitted_at`            | `timestamptz` NULLABLE                                 | `NULL` = draft (visible only to author). Owner pins are set to `now()` on creation             |
-| `client_verified_at`      | `timestamptz` NULLABLE                                 | **Phase 2.4 Active:** Timestamp when client confirmed resolved fix (`✓ Sudah OK`)              |
-| `client_verified_by_name` | `text` NULLABLE                                        | **Phase 2.4 Active:** Client name recorded upon fix confirmation                               |
-| `created_at`              | `timestamptz` DEFAULT `now()`                          |                                                                                                |
+| Column                    | Type                                                   | Notes                                                                                           |
+| ------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `id`                      | `uuid` PK                                              |                                                                                                 |
+| `frame_id`                | `uuid` FK → `design_frames(id)` ON DELETE CASCADE      |                                                                                                 |
+| `project_id`              | `uuid` FK → `projects(id)` ON DELETE CASCADE, NOT NULL | Denormalized, set by server                                                                     |
+| `pin_number`              | `int` NOT NULL                                         | Sequential per `frame_id` (`1, 2, 3...`), assigned only by `create_pin(...)`                    |
+| `kind`                    | `text` NOT NULL DEFAULT `'point'`                      | `'point' \| 'box'`                                                                              |
+| `category`                | `text` NOT NULL DEFAULT `'general'`                    | `'copy' \| 'layout' \| 'visual' \| 'bug' \| 'general'`                                          |
+| `x_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                    |
+| `y_norm`                  | `double precision` NOT NULL                            | `[0.0, 1.0]`                                                                                    |
+| `w_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                                |
+| `h_norm`                  | `double precision` NULLABLE                            | `[0.0, 1.0]` when `kind = 'box'`                                                                |
+| `timestamp_ms`            | `int` NULLABLE                                         | **Phase 3.5 Active:** HTML5 video timecode offset in milliseconds (`>= 0`) when pinned on video |
+| `status`                  | `text` NOT NULL DEFAULT `'open'`                       | `'open' \| 'in_progress' \| 'resolved'`                                                         |
+| `scope_status`            | `text` NOT NULL DEFAULT `'in_scope'`                   | **Phase 2.2 Active:** `'in_scope' \| 'out_of_scope'`                                            |
+| `visibility`              | `text` NOT NULL DEFAULT `'public'`                     | **Phase 4 Hook:** `'public' \| 'internal_team'`                                                 |
+| `client_meta`             | `jsonb` NULLABLE                                       | Browser viewport/device snapshot (`{ viewport, userAgentShort }`)                               |
+| `author_name`             | `text` NOT NULL                                        | Display name of creator                                                                         |
+| `author_role`             | `text` NOT NULL                                        | `'owner' \| 'client'`                                                                           |
+| `author_session_id`       | `uuid` NULLABLE                                        | `guestId` from the guest cookie (null for owner); used to show draft pins only to their author  |
+| `submitted_at`            | `timestamptz` NULLABLE                                 | `NULL` = draft (visible only to author). Owner pins are set to `now()` on creation              |
+| `client_verified_at`      | `timestamptz` NULLABLE                                 | **Phase 2.4 Active:** Timestamp when client confirmed resolved fix (`✓ Sudah OK`)               |
+| `client_verified_by_name` | `text` NULLABLE                                        | **Phase 2.4 Active:** Client name recorded upon fix confirmation                                |
+| `created_at`              | `timestamptz` DEFAULT `now()`                          |                                                                                                 |
 
 Constraints:
 
@@ -123,6 +126,8 @@ Constraints:
 | `author_role`       | `text` NOT NULL                                        | `'owner' \| 'client'`                                                           |
 | `author_session_id` | `uuid` NULLABLE                                        | `guestId` of the client author (null for owner); decides who may edit or delete |
 | `body`              | `text` NOT NULL                                        | Cleared to `''` on delete                                                       |
+| `attachment_path`   | `text` NULLABLE                                        | **Phase 3.6 Active:** `projects/{projectId}/audio/{commentId}.{ext}`            |
+| `attachment_kind`   | `text` NULLABLE                                        | **Phase 3.6 Active:** `'audio' \| NULL`                                         |
 | `edited_at`         | `timestamptz` NULLABLE                                 | Set on edit; UI shows "diedit"                                                  |
 | `deleted_at`        | `timestamptz` NULLABLE                                 | Soft delete; UI shows "Komentar dihapus" in place                               |
 | `created_at`        | `timestamptz` DEFAULT `now()`                          |                                                                                 |
@@ -131,14 +136,14 @@ Constraints: `CHECK (author_role IN ('owner','client'))`; `CHECK (deleted_at IS 
 
 ### `project_activity`
 
-| Column        | Type                                         | Notes                                                                                                                                                                                        |
-| ------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | `uuid` PK                                    |                                                                                                                                                                                              |
-| `project_id`  | `uuid` FK → `projects(id)` ON DELETE CASCADE |                                                                                                                                                                                              |
-| `actor_name`  | `text` NOT NULL                              |                                                                                                                                                                                              |
-| `action_type` | `text` NOT NULL                              | Includes MVP types plus Phase 2 types: `pin_scope_changed`, `change_order_proposed`, `change_order_accepted`, `change_order_declined`, `fix_confirmed`, `fix_rejected` (enforced by `CHECK`) |
-| `metadata`    | `jsonb` DEFAULT `'{}'`                       | Structured payload (also serves as Phase 3 webhook event source)                                                                                                                             |
-| `created_at`  | `timestamptz` DEFAULT `now()`                |                                                                                                                                                                                              |
+| Column        | Type                                         | Notes                                                                                                                                                |
+| ------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | `uuid` PK                                    |                                                                                                                                                      |
+| `project_id`  | `uuid` FK → `projects(id)` ON DELETE CASCADE |                                                                                                                                                      |
+| `actor_name`  | `text` NOT NULL                              |                                                                                                                                                      |
+| `action_type` | `text` NOT NULL                              | Includes MVP, Phase 2, and Phase 3 (`extension_captured`, `concept_voted`, `concept_winner_selected`, `tasks_exported`) events (enforced by `CHECK`) |
+| `metadata`    | `jsonb` DEFAULT `'{}'`                       | Structured payload (also serves as Phase 3 webhook event source)                                                                                     |
+| `created_at`  | `timestamptz` DEFAULT `now()`                |                                                                                                                                                      |
 
 ### `change_orders` (`003_change_orders.sql`)
 
@@ -175,6 +180,14 @@ RLS enabled (`change_orders_owner_select` SELECT-only for owners; all writes via
 
 RLS enabled (`pin_votes_owner_select` SELECT-only for owners). Also includes read-only `owner_project_analytics` view (`WITH (security_invoker = true)`).
 
+### Phase 3 Workflow & Notification Tables (`005_phase3_workflow_media.sql`)
+
+- **`concept_votes`**: A/B concept votes scoped by `(version_id, voter_key)` (`UNIQUE`), RLS SELECT-only for project owners.
+- **`owner_api_tokens`**: Personal bearer tokens (`sgo_ext_...` SHA-256 hashed via `token_hash`) for the Chrome Extension full-page capture API (`GET`/`POST /api/extension/capture`).
+- **`push_subscriptions` & `project_notification_subscribers`**: Opt-in Web Push endpoints (bound to `owner_id` or `(project_id, guest_session_id)`) and zero-login client email fallback alerts.
+- **`notification_jobs`**: Anti-spam dispatch queue separating instant milestone alerts (`version_uploaded`, `version_approved`, `change_order_*`) from batched digest updates (`comment_added`, flushed by `GET /api/cron/flush-notifications`).
+- **`owner_integrations`**: AES-256-GCM encrypted credentials (`provider IN ('github','linear','trello')`) for 1-click issue/card export.
+
 ### `join_attempts`
 
 Rate-limit ledger for `POST /api/review/[token]/join`. Serverless functions share no memory, so the counter lives in Postgres (no Redis, stays free-tier).
@@ -194,9 +207,12 @@ Index: `(project_id, ip_hash, attempted_at)`. Rule: 5 failed attempts in 15 minu
 ## 2. Storage Bucket Convention (`design-assets`)
 
 - **Bucket:** `design-assets` (private bucket; accessed via short-lived signed URLs generated server-side).
-- **Object Path:** `projects/{projectId}/versions/{versionId}/{frameId}.{ext}`
-- **Allowed MIME Types:** `image/png`, `image/jpeg`, `image/webp`
-- **Max File Size (MVP):** `10 MB` per frame (protects Supabase 1 GB Free Tier).
+- **Object Paths:**
+  - Design frames & PDF rasterized pages: `projects/{projectId}/versions/{versionId}/{frameId}.{ext}`
+  - Thumbnails: `projects/{projectId}/versions/{versionId}/{frameId}.thumb.webp`
+  - Voice-note replies (`<= 1 MB`): `projects/{projectId}/audio/{commentId}.{ext}` (`webm`, `ogg`, `m4a`)
+- **Allowed MIME Types:** `image/png`, `image/jpeg`, `image/webp`, `video/mp4`, `video/webm`, `audio/webm`, `audio/ogg`, `audio/mp4` (verified server-side from magic bytes).
+- **Max File Size:** `10 MB` per design frame/video; `1 MB` per voice-note attachment (protects Supabase 1 GB Free Tier).
 
 ---
 

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
+import { enqueueOrDispatchNotification } from "@/lib/notifications/dispatch";
 import { PolicyError, assertCanCreatePin } from "@/lib/future/revision-policy";
 import { handleApiError } from "@/lib/supabase/http";
 import { requireReviewContext } from "@/lib/supabase/review-http";
@@ -111,6 +112,17 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ token
         pin: { ...p, comments: pinComments },
       });
     }
+
+    const admin2 = createAdminSupabaseClient();
+    void admin2;
+    void enqueueOrDispatchNotification({
+      projectId: ctx.project.id,
+      recipientKind: "owner",
+      eventType: "feedback_submitted",
+      title: `Feedback baru di ${ctx.project.title}`,
+      body: `${ctx.actor.name} mengirim ${submittedIds.length} pin revisi.`,
+      targetPath: `/projects/${ctx.project.id}`,
+    }).catch(() => undefined);
 
     return NextResponse.json({
       submittedCount: submittedIds.length,
