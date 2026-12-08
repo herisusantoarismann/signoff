@@ -5,6 +5,26 @@ Format mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1.0.0/) dan
 
 ---
 
+## [1.2.0] — 2026-12-08
+
+Phase 3 release (**Workflow Automation & Multi-Format Media**), adding browser-rendered multi-page PDF proofing, A/B concept voting, Chrome Extension capture with console telemetry, two-way Web Push & Gmail SMTP notifications, HTML5 video timecode pinning, voice-note replies, and developer task exports.
+
+### Added
+
+- **Multi-Page PDF Proofing (Phase 3.1):** Client-side PDF rasterization via `pdfjs-dist` + cached static worker ([`pdf-pages.ts`](src/lib/upload/pdf-pages.ts), [`next.config.ts`](next.config.ts)) supporting `media_type = 'pdf_page'` frames with page indicators inside [`VersionUploadModal`](src/components/molecules/VersionUploadModal.tsx), [`ReviewWorkspace`](src/components/templates/ReviewWorkspace.tsx), and `/demo`.
+- **A/B Concept Vote Mode (Phase 3.2):** `concept_votes` ledger and `design_versions.version_mode` (`'standard' | 'concept_vote'`) with `winning_frame_id` selection via [`ConceptVoteBoard`](src/components/organisms/ConceptVoteBoard.tsx), [`concept-vote`](src/app/api/review/%5Btoken%5D/versions/%5BversionId%5D/concept-vote/route.ts), and [`select-winner`](src/app/api/projects/%5Bid%5D/versions/%5BversionId%5D/select-winner/route.ts).
+- **Chrome Extension Capture + Telemetry (Phase 3.3):** SHA-256 hashed Bearer tokens (`owner_api_tokens`, [`extension-tokens.ts`](src/lib/security/extension-tokens.ts)), [`/api/extension/tokens`](src/app/api/extension/tokens/route.ts), [`/api/extension/capture`](src/app/api/extension/capture/route.ts), lazy [`ExtensionTokenCard`](src/components/molecules/ExtensionTokenCard.tsx) in `/settings`, and MV3 browser extension under [`extension/`](extension/README.md).
+- **Two-Way HP & Laptop Notifications (Phase 3.4):** Service Worker Web Push ([`sw.js`](public/sw.js), VAPID keys) + zero-domain Gmail/SMTP email fallback (`nodemailer`), instant milestone dispatch vs. 4-minute batched digest queue (`notification_jobs`, [`dispatch.ts`](src/lib/notifications/dispatch.ts)), [`/api/cron/flush-notifications`](src/app/api/cron/flush-notifications/route.ts), and iOS/WhatsApp WebView hints in [`NotificationOptInBar`](src/components/molecules/NotificationOptInBar.tsx).
+- **HTML5 Video Timecode Pinning (Phase 3.5):** Magic-byte validated `MP4/WebM` uploads ([`design-upload.ts`](src/lib/upload/design-upload.ts)), [`timecode.ts`](src/lib/canvas/timecode.ts), 14-arg `create_pin(..., p_timestamp_ms)` RPC, automatic video pause/seek on pin interaction in [`DesignCanvas`](src/components/organisms/DesignCanvas.tsx), and `@ m:ss` badges in [`ThreadSidebar`](src/components/organisms/ThreadSidebar.tsx).
+- **Voice-Note Comments (Phase 3.6):** Audio recording (`<= 60s` WebM/Ogg/M4A via [`VoiceRecorderButton`](src/components/molecules/VoiceRecorderButton.tsx)), magic-byte verified direct Storage uploads ([`audio-upload-url`](src/app/api/review/%5Btoken%5D/audio-upload-url/route.ts)), signed playback URLs on `pin_comments`, and standalone `/demo` playback parity.
+- **Developer Task Export (Phase 3.7):** Server-only AES-256-GCM integration token encryption ([`token-cipher.ts`](src/lib/security/token-cipher.ts)), [`/api/integrations`](src/app/api/integrations/route.ts), [`IntegrationsCard`](src/components/molecules/IntegrationsCard.tsx), formula-safe CSV/Markdown checklists & client-side PNG area crop ([`task-export.ts`](src/lib/export/task-export.ts)), plus 1-click issue/card push to GitHub, Linear, and Trello ([`export-tasks`](src/app/api/projects/%5Bid%5D/export-tasks/route.ts), [`ExportTasksModal`](src/components/molecules/ExportTasksModal.tsx)).
+- **Database Migration `005`:** Added [`005_phase3_workflow_media.sql`](supabase/migrations/005_phase3_workflow_media.sql) updating tables, SELECT-only owner RLS policies, 14-argument `create_pin`, activity constraints, and `design-assets` Storage bucket MIME allowlist (`video/mp4`, `video/webm`, `audio/*`).
+
+### Changed & Fixed
+
+- **Documentation:** Updated [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md), and [`.env.example`](.env.example) with Phase 3 workflows and zero-domain Gmail SMTP setup.
+- **Test Coverage:** Expanded automated suite to `47` Vitest files with `645` passing unit, component, page, security, and migration tests.
+
 ## [1.1.0] — 2026-12-07
 
 Phase 2 release (**Revision Control, Paid Change Orders, Proof of Completion & Bilingual Experience**), adding contractual scope guardrails, team collaboration tools, studio insights, smart bilingual localization, bilingual SEO, and unified English developer docs.
@@ -40,5 +60,6 @@ Rilis perdana **SignOff MVP** (_Visual Review & Revision Control Built for Clean
 - **SEO, Performa, Observabilitas & Dokumentasi:** Centralized SEO [`src/lib/seo/`](src/lib/seo/index.ts) (`sitemap.ts`, `robots.ts`, `manifest.ts`, `opengraph-image.tsx`), code-splitting dialog berat via `next/dynamic`, instrumentation hook [`src/instrumentation.ts`](src/instrumentation.ts), template email Bahasa Indonesia [`supabase/templates/`](supabase/templates/README.md), serta [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/CODING_RULES.md](docs/CODING_RULES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), dan [ADR 0001–0009](docs/adr/README.md).
 - **Kualitas & Pengujian Otomatis:** Pipeline CI GitHub Actions + Husky (`lint-staged`, Commitlint ringan), unit & integration tests Vitest (`551/551` tests), dan E2E Playwright (`e2e/`).
 
+[1.2.0]: https://github.com/herisusantoarismann/signoff/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/herisusantoarismann/signoff/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/herisusantoarismann/signoff/releases/tag/v1.0.0
