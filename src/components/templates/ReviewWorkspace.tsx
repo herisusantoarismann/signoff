@@ -12,6 +12,7 @@ import {
   FileCheck2,
   Kanban,
   LayoutPanelLeft,
+  ListTodo,
   MessageSquare,
   MoreHorizontal,
   Share2,
@@ -23,6 +24,7 @@ import {
   type PendingPinInput,
 } from "@/components/organisms/DesignCanvas";
 import { KanbanBoard } from "@/components/organisms/KanbanBoard";
+import { ConceptVoteBoard } from "@/components/organisms/ConceptVoteBoard";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
 import { SignOffSeal } from "@/components/molecules/SignOffSeal";
 import { PresenceAvatars, type PresenceMember } from "@/components/atoms/PresenceAvatars";
@@ -50,6 +52,10 @@ const CopyWaSummaryModal = dynamic(
   () => import("@/components/molecules/CopyWaSummaryModal").then((m) => m.CopyWaSummaryModal),
   { ssr: false }
 );
+const ExportTasksModal = dynamic(
+  () => import("@/components/molecules/ExportTasksModal").then((m) => m.ExportTasksModal),
+  { ssr: false }
+);
 const ShortcutHelpModal = dynamic(
   () => import("@/components/molecules/ShortcutHelpModal").then((m) => m.ShortcutHelpModal),
   { ssr: false }
@@ -72,6 +78,7 @@ import { computeRevisionQuota, formatIdr } from "@/lib/future/contract-quota";
 import { getDictionary, normalizeLocale } from "@/lib/i18n";
 import { confirmNameMatches } from "@/lib/utils/names";
 import { formatDeadlineDate, getDeadlineState } from "@/lib/utils/dates";
+import type { RecordedVoiceNote } from "@/components/molecules/VoiceRecorderButton";
 import type {
   ApprovalSource,
   PinRecord,
@@ -96,6 +103,8 @@ interface ReviewWorkspaceProps {
   onChangePinStatus: (pinId: string, status: PinStatus) => Promise<void>;
   onChangePinScope?: (pinId: string, scopeStatus: PinScopeStatus) => Promise<void>;
   onTogglePinVote?: (pinId: string) => Promise<void>;
+  onVoteConcept?: (versionId: string, frameId: string) => Promise<void>;
+  onSelectConceptWinner?: (versionId: string, frameId: string) => Promise<void>;
   onVerifyPinFix?: (
     pinId: string,
     decision: "confirmed" | "rejected",
@@ -107,7 +116,7 @@ interface ReviewWorkspaceProps {
     decision: "accepted" | "declined"
   ) => Promise<void>;
   onDeletePin: (pinId: string) => Promise<void>;
-  onAddReply: (pinId: string, body: string) => Promise<void>;
+  onAddReply: (pinId: string, body: string, audio?: RecordedVoiceNote) => Promise<void>;
   onEditComment: (commentId: string, body: string) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
   onApproveVersion?: (versionId: string, confirmName: string) => Promise<void>;
@@ -140,6 +149,8 @@ export function ReviewWorkspace({
   onChangePinStatus,
   onChangePinScope,
   onTogglePinVote,
+  onVoteConcept,
+  onSelectConceptWinner,
   onVerifyPinFix,
   onProposeChangeOrder,
   onRespondChangeOrder,
@@ -186,13 +197,16 @@ export function ReviewWorkspace({
   const [selectedPinId, setSelectedPinId] = useState<string | null>(initialPinId ?? null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [tool, setTool] = useState<CanvasTool>("pin");
-  const [viewMode, setViewMode] = useState<"canvas" | "kanban">("canvas");
+  const [viewMode, setViewMode] = useState<"canvas" | "kanban" | "concept">(
+    activeVersion?.version_mode === "concept_vote" ? "concept" : "canvas"
+  );
   const [hideResolved, setHideResolved] = useState(false);
   const [peekPrevious, setPeekPrevious] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const [showCompare, setShowCompare] = useState(false);
   const [showWaModal, setShowWaModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const [showCertificateModal, setShowCertificateModal] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [showRecordAccModal, setShowRecordAccModal] = useState(false);
@@ -227,6 +241,10 @@ export function ReviewWorkspace({
   const versionPins = useMemo(
     () => bundle.pins.filter((p) => versionFrameIds.has(p.frame_id)),
     [bundle.pins, versionFrameIds]
+  );
+  const selectedPin = useMemo(
+    () => versionPins.find((p) => p.id === selectedPinId) ?? null,
+    [versionPins, selectedPinId]
   );
 
   const quotaSummary = useMemo(
@@ -333,6 +351,12 @@ export function ReviewWorkspace({
     },
     ...(activeVersion
       ? [
+          {
+            key: "tasks",
+            label: "Export Tugas",
+            icon: <ListTodo className="h-3.5 w-3.5" />,
+            onClick: () => setShowExportModal(true),
+          },
           {
             key: "pdf",
             label: dict.workspace.exportPdfButton,
@@ -489,6 +513,20 @@ export function ReviewWorkspace({
                 <Kanban className="h-3 w-3" aria-hidden="true" />
                 <span>{dict.workspace.kanbanMode}</span>
               </button>
+              {activeVersion?.version_mode === "concept_vote" && (
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "concept"}
+                  onClick={() => setViewMode("concept")}
+                  className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 ${
+                    viewMode === "concept"
+                      ? "bg-[#F3F3EF] text-[#141414]"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <span>{projectLocale === "en" ? "Concept Vote" : "Voting A/B"}</span>
+                </button>
+              )}
             </div>
 
             {/* Secondary actions: inline on tablet/desktop, behind "⋯" on phones */}
@@ -742,7 +780,22 @@ export function ReviewWorkspace({
 
       {/* Main Split Area */}
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
-        {viewMode === "kanban" ? (
+        {viewMode === "concept" && activeVersion?.version_mode === "concept_vote" ? (
+          <ConceptVoteBoard
+            version={activeVersion}
+            frames={versionFrames}
+            conceptVotes={bundle.conceptVotes ?? []}
+            actorRole={bundle.actor.role}
+            locked={locked}
+            locale={projectLocale}
+            onVoteConcept={onVoteConcept ?? (async () => {})}
+            onSelectWinner={onSelectConceptWinner}
+            onInspectFrame={(frameId) => {
+              setActiveFrameId(frameId);
+              setViewMode("canvas");
+            }}
+          />
+        ) : viewMode === "kanban" ? (
           <KanbanBoard
             pins={versionPins}
             frames={versionFrames}
@@ -819,21 +872,35 @@ export function ReviewWorkspace({
                         onClick={() => setActiveFrameId(fr.id)}
                         className="block w-full text-left"
                       >
-                        <img
-                          // Small preview when available: a phone on mobile data should not download
-                          // every full-size frame (up to 10 MB each) just to show the rail.
-                          src={fr.thumb_url || fr.signed_url || fr.image_path}
-                          loading="lazy"
-                          decoding="async"
-                          alt=""
-                          className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
-                        />
+                        {fr.media_type === "video" ? (
+                          <video
+                            src={fr.signed_url || fr.image_path}
+                            muted
+                            preload="metadata"
+                            className="mb-1 h-12 w-full rounded bg-black object-cover sm:h-14 lg:mb-1.5 lg:h-16"
+                          />
+                        ) : (
+                          <img
+                            // Small preview when available: a phone on mobile data should not download
+                            // every full-size frame (up to 10 MB each) just to show the rail.
+                            src={fr.thumb_url || fr.signed_url || fr.image_path}
+                            loading="lazy"
+                            decoding="async"
+                            alt=""
+                            className="mb-1 h-12 w-full rounded object-cover sm:h-14 lg:mb-1.5 lg:h-16"
+                          />
+                        )}
                         {renamingFrameId !== fr.id && (
                           <>
                             <span className="block truncate text-[11px] font-semibold text-slate-100">
                               {fr.title}
                             </span>
                             <span className="font-mono-data block text-[11px] text-slate-400">
+                              {fr.media_type === "video"
+                                ? "VIDEO · "
+                                : fr.media_type === "pdf_page" && fr.frame_meta?.pageNumber
+                                  ? `PDF Hal ${String(fr.frame_meta.pageNumber)} · `
+                                  : ""}
                               {openCount} open
                             </span>
                           </>
@@ -1076,6 +1143,23 @@ export function ReviewWorkspace({
           onCopied={() =>
             showToast({ message: "Ringkasan disalin ke clipboard.", tone: "success" })
           }
+        />
+      )}
+
+      {showExportModal && activeVersion && (
+        <ExportTasksModal
+          open={showExportModal}
+          projectId={bundle.project.id}
+          projectTitle={bundle.project.title}
+          shareToken={bundle.project.share_token}
+          versionId={activeVersion.id}
+          versionLabel={activeVersion.label}
+          mode={mode}
+          frames={versionFrames}
+          pins={versionPins}
+          selectedPin={selectedPin}
+          onClose={() => setShowExportModal(false)}
+          onNotified={(message, tone) => showToast({ message, tone })}
         />
       )}
 

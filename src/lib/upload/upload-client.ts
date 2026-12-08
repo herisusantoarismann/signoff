@@ -2,15 +2,20 @@
 
 import { loadBrowserSupabaseClient } from "@/lib/supabase/client-lazy";
 
+import type { VersionMode } from "@/lib/domain/types";
+
 export interface VersionUploadFrameInput {
   file: File;
   title: string;
   width: number;
   height: number;
+  mediaType?: "image" | "pdf_page" | "video";
+  frameMeta?: Record<string, unknown> | null;
 }
 
 export interface VersionUploadInput {
   notes: string;
+  versionMode?: VersionMode;
   frames: VersionUploadFrameInput[];
 }
 
@@ -96,8 +101,8 @@ export async function uploadDesignVersion(
     });
     if (error) throw new Error(`Gagal mengunggah "${frame.file.name}". Coba lagi.`);
 
-    // Best effort: a missing thumbnail only means the rail shows the full image.
-    if (thumbPath && thumbToken) {
+    // Best effort thumbnail for image/pdf frames; videos skip image bitmap decoding cleanly.
+    if (thumbPath && thumbToken && frame.mediaType !== "video") {
       const thumb = await makeThumbnail(frame.file);
       if (thumb) {
         const res = await bucket.uploadToSignedUrl(thumbPath, thumbToken, thumb, {
@@ -113,6 +118,7 @@ export async function uploadDesignVersion(
   await postJson(`/api/projects/${projectId}/versions`, {
     versionId,
     notes: input.notes,
+    ...(input.versionMode ? { versionMode: input.versionMode } : {}),
     frames: uploads.map((u, i) => ({
       frameId: u.frameId,
       path: u.path,
@@ -120,6 +126,35 @@ export async function uploadDesignVersion(
       title: input.frames[i].title,
       width: input.frames[i].width,
       height: input.frames[i].height,
+      ...(input.frames[i].mediaType ? { mediaType: input.frames[i].mediaType } : {}),
+      ...(input.frames[i].frameMeta ? { frameMeta: input.frames[i].frameMeta } : {}),
     })),
   });
+}
+
+/**
+ * Requests a signed upload URL for a voice-note attachment, uploads the recorded audio blob
+ * directly to Supabase Storage, and returns its server-validated storage path.
+ */
+export async function uploadVoiceAttachment(shareToken: string, blob: Blob): Promise<string> {
+  const supabase = await loadBrowserSupabaseClient();
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi, upload audio tidak tersedia.");
+
+  const { path, token, mime } = await postJson<{
+    commentId: string;
+    path: string;
+    token: string;
+    mime: string;
+  }>(`/api/review/${shareToken}/audio-upload-url`, {
+    type: blob.type || "audio/webm",
+    size: blob.size,
+  });
+
+  const { error } = await supabase.storage
+    .from("design-assets")
+    .uploadToSignedUrl(path, token, blob, {
+      contentType: mime,
+    });
+  if (error) throw new Error("Gagal mengunggah voice note. Coba lagi.");
+  return path;
 }

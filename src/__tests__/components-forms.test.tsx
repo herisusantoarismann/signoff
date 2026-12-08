@@ -209,13 +209,13 @@ describe("VersionUploadModal", () => {
   it("rejects wrong types and >10 MB files with a warning; accepts PNG/JPG/WebP", async () => {
     setup();
     await pick(
-      png("doc.pdf", 10, "application/pdf"),
+      png("notes.txt", 10, "text/plain"),
       png("huge.png", 10 * 1024 * 1024 + 1),
       png("home.png"),
       png("about.jpg", 10, "image/jpeg")
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      '"doc.pdf" ditolak. Gunakan PNG, JPG, atau WebP.'
+      '"notes.txt" ditolak. Gunakan PNG, JPG, WebP, atau PDF.'
     );
     expect(screen.getByRole("status")).toHaveTextContent('"huge.png" melebihi batas 10 MB.');
     expect(screen.getByDisplayValue("home")).toBeInTheDocument();

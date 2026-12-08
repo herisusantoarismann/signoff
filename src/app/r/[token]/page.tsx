@@ -7,15 +7,19 @@ import { Lock, ShieldCheck, Sparkles, UserCheck, X } from "lucide-react";
 import { ReviewWorkspace } from "@/components/templates/ReviewWorkspace";
 import { InlineError } from "@/components/atoms/InlineError";
 import { WorkspaceSkeleton } from "@/components/atoms/WorkspaceSkeleton";
+import { NotificationOptInBar } from "@/components/molecules/NotificationOptInBar";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useReviewRealtime } from "@/lib/supabase/use-review-realtime";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import { latestVersionOf } from "@/lib/utils/versions";
 import { formatDeadlineDate } from "@/lib/utils/dates";
+import { uploadVoiceAttachment } from "@/lib/upload/upload-client";
 import type { AppLocale } from "@/lib/i18n";
 import type { PendingPinInput } from "@/components/organisms/DesignCanvas";
+import type { RecordedVoiceNote } from "@/components/molecules/VoiceRecorderButton";
 import type {
   ChangeOrderRecord,
+  ConceptVoteSummary,
   ContractConfig,
   PinCommentRecord,
   PinRecord,
@@ -242,6 +246,7 @@ function ClientReviewInner() {
           yNorm: input.yNorm,
           wNorm: input.wNorm,
           hNorm: input.hNorm,
+          ...(typeof input.timestampMs === "number" ? { timestampMs: input.timestampMs } : {}),
           category: input.category,
           body: input.body,
         }),
@@ -329,11 +334,24 @@ function ClientReviewInner() {
     setBundle((prev) => (prev ? { ...prev, pins: prev.pins.filter((p) => p.id !== pinId) } : prev));
   }
 
-  async function handleAddReply(pinId: string, body: string) {
+  async function handleAddReply(pinId: string, body: string, audio?: RecordedVoiceNote) {
+    let attachmentPath: string | undefined;
+    if (audio) {
+      try {
+        attachmentPath = await uploadVoiceAttachment(token, audio.blob);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Gagal mengunggah voice note.";
+        showToast({ message, tone: "error" });
+        throw err;
+      }
+    }
     const res = await fetchOrOffline(`/api/review/${token}/pins/${pinId}/comments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({
+        body,
+        ...(attachmentPath ? { attachmentPath, durationSec: audio?.durationSec } : {}),
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -442,6 +460,25 @@ function ClientReviewInner() {
             ),
           }
         : prev
+    );
+  }
+
+  async function handleVoteConcept(versionId: string, frameId: string) {
+    const res = await fetchOrOffline(`/api/review/${token}/versions/${versionId}/concept-vote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ frameId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast({
+        message: data.error || "Gagal menyimpan pilihan konsep.",
+        tone: "error",
+      });
+      return;
+    }
+    setBundle((prev) =>
+      prev ? { ...prev, conceptVotes: data.conceptVotes as ConceptVoteSummary[] } : prev
     );
   }
 
@@ -738,9 +775,12 @@ function ClientReviewInner() {
           Bukan {bundle.actor.name}? Ganti nama
         </button>
       </div>
-      {bundle.project.studio_name && (
-        <span className="text-[11px] text-slate-400">Oleh {bundle.project.studio_name}</span>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {bundle.project.studio_name && (
+          <span className="text-[11px] text-slate-400">Oleh {bundle.project.studio_name}</span>
+        )}
+        <NotificationOptInBar shareToken={token} locale={bundle.project.locale ?? "id"} />
+      </div>
     </div>
   );
 
@@ -776,6 +816,7 @@ function ClientReviewInner() {
         onEditComment={handleEditComment}
         onDeleteComment={handleDeleteComment}
         onTogglePinVote={handleTogglePinVote}
+        onVoteConcept={handleVoteConcept}
         onVerifyPinFix={handleVerifyPinFix}
         onRespondChangeOrder={handleRespondChangeOrder}
         onApproveVersion={handleApproveVersion}

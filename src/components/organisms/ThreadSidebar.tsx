@@ -4,7 +4,12 @@ import React, { useState } from "react";
 import { ChevronDown, ChevronUp, Link2, RotateCcw, Send, Trash2 } from "lucide-react";
 import { ScopeBadge } from "@/components/atoms/ScopeBadge";
 import { UpvoteButton } from "@/components/atoms/UpvoteButton";
+import {
+  VoiceRecorderButton,
+  type RecordedVoiceNote,
+} from "@/components/molecules/VoiceRecorderButton";
 import { formatRelativeTime } from "@/lib/utils/dates";
+import { formatTimecode } from "@/lib/canvas/timecode";
 import { formatIdr } from "@/lib/future/contract-quota";
 import {
   PIN_CATEGORY_LABELS,
@@ -36,7 +41,7 @@ interface ThreadSidebarProps {
   onOpenProposeChangeOrder?: (pin: PinRecord) => void;
   changeOrders?: ChangeOrderRecord[];
   onDeletePin: (pinId: string) => Promise<void> | void;
-  onAddReply: (pinId: string, body: string) => Promise<void> | void;
+  onAddReply: (pinId: string, body: string, audio?: RecordedVoiceNote) => Promise<void> | void;
   onEditComment: (commentId: string, body: string) => Promise<void> | void;
   onDeleteComment: (commentId: string) => Promise<void> | void;
   draftCount: number;
@@ -91,9 +96,18 @@ export function ThreadSidebar({
   const [statusFilter, setStatusFilter] = useState<"all" | PinStatus>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | PinCategory>("all");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [voiceDrafts, setVoiceDrafts] = useState<Record<string, RecordedVoiceNote | null>>({});
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState("");
   const [activityLimit, setActivityLimit] = useState(15);
+
+  function clearVoiceDraft(pinId: string) {
+    const existing = voiceDrafts[pinId];
+    if (existing?.previewUrl && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(existing.previewUrl);
+    }
+    setVoiceDrafts((prev) => ({ ...prev, [pinId]: null }));
+  }
 
   const filteredPins = pins.filter((p) => {
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
@@ -110,10 +124,12 @@ export function ThreadSidebar({
   async function handleReplySubmit(e: React.FormEvent, pinId: string) {
     e.preventDefault();
     const text = (replyDrafts[pinId] ?? "").trim();
-    if (!text) return;
+    const audio = voiceDrafts[pinId] ?? undefined;
+    if (!text && !audio) return;
     try {
-      await onAddReply(pinId, text);
+      await onAddReply(pinId, text, audio);
       setReplyDrafts((prev) => ({ ...prev, [pinId]: "" }));
+      if (audio) clearVoiceDraft(pinId);
     } catch {
       // The page already said why; keep the typed reply so it can be sent again.
     }
@@ -288,6 +304,11 @@ export function ThreadSidebar({
                           <span className="font-mono-data text-xs font-bold">
                             #{pin.pin_number}
                           </span>
+                          {typeof pin.timestamp_ms === "number" && (
+                            <span className="font-mono-data rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-bold text-[#F3F3EF]">
+                              @ {formatTimecode(pin.timestamp_ms)}
+                            </span>
+                          )}
                           {isDraft ? (
                             <span className="rounded border border-dashed border-[#787872] bg-[#F3F3EF] px-2 py-0.5 text-[11px] font-semibold">
                               Draft
@@ -406,13 +427,26 @@ export function ThreadSidebar({
                                 </button>
                               </div>
                             ) : (
-                              <p
-                                className={`mt-0.5 break-words whitespace-pre-wrap ${
-                                  c.deleted_at ? "text-[#787872] italic" : "text-[#141414]"
-                                }`}
-                              >
-                                {c.deleted_at ? "Komentar dihapus" : c.body}
-                              </p>
+                              <div className="mt-0.5">
+                                <p
+                                  className={`break-words whitespace-pre-wrap ${
+                                    c.deleted_at ? "text-[#787872] italic" : "text-[#141414]"
+                                  }`}
+                                >
+                                  {c.deleted_at ? "Komentar dihapus" : c.body}
+                                </p>
+                                {!c.deleted_at &&
+                                  c.attachment_kind === "audio" &&
+                                  (c.attachment_url || c.attachment_path) && (
+                                    <audio
+                                      controls
+                                      preload="none"
+                                      src={c.attachment_url ?? c.attachment_path ?? undefined}
+                                      aria-label={`Putar voice note dari ${c.author_name}`}
+                                      className="mt-1.5 h-8 w-full"
+                                    />
+                                  )}
+                              </div>
                             )}
                           </div>
                         ))}
@@ -447,26 +481,35 @@ export function ThreadSidebar({
                           {!isDraft && !locked && (
                             <form
                               onSubmit={(e) => handleReplySubmit(e, pin.id)}
-                              className="mb-2 flex gap-1.5"
+                              className="mb-2 space-y-1.5"
                             >
-                              <input
-                                value={replyDrafts[pin.id] ?? ""}
-                                onChange={(e) =>
-                                  setReplyDrafts((prev) => ({
-                                    ...prev,
-                                    [pin.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Balas komentar..."
-                                className="min-h-[34px] flex-1 rounded border border-[#C9C9C0] px-2.5 text-xs focus:border-[#141414] focus:outline-none"
-                              />
-                              <button
-                                type="submit"
-                                aria-label="Kirim balasan"
-                                className="inline-flex min-h-[34px] items-center justify-center rounded bg-[#141414] px-2.5 text-xs font-semibold text-[#F3F3EF]"
-                              >
-                                <Send className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="flex items-start gap-1.5">
+                                <input
+                                  value={replyDrafts[pin.id] ?? ""}
+                                  onChange={(e) =>
+                                    setReplyDrafts((prev) => ({
+                                      ...prev,
+                                      [pin.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Balas komentar..."
+                                  className="min-h-[34px] flex-1 rounded border border-[#C9C9C0] px-2.5 text-xs focus:border-[#141414] focus:outline-none"
+                                />
+                                <VoiceRecorderButton
+                                  recording={voiceDrafts[pin.id] ?? null}
+                                  onRecorded={(note) =>
+                                    setVoiceDrafts((prev) => ({ ...prev, [pin.id]: note }))
+                                  }
+                                  onClear={() => clearVoiceDraft(pin.id)}
+                                />
+                                <button
+                                  type="submit"
+                                  aria-label="Kirim balasan"
+                                  className="inline-flex min-h-[34px] items-center justify-center rounded bg-[#141414] px-2.5 text-xs font-semibold text-[#F3F3EF]"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             </form>
                           )}
 

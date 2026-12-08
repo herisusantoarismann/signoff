@@ -7,6 +7,7 @@ import {
   assertCanSetPinScope,
   assertCanTogglePinVote,
   assertCanVerifyPinFix,
+  assertCanVoteConcept,
   buildApprovalStatement,
   buildOwnerRecordedStatement,
 } from "@/lib/future/revision-policy";
@@ -456,6 +457,7 @@ export function demoCreatePin(
     y_norm: input.yNorm,
     w_norm: input.wNorm ?? null,
     h_norm: input.hNorm ?? null,
+    timestamp_ms: typeof input.timestampMs === "number" ? input.timestampMs : null,
     category: input.category,
     status: "open",
     scope_status: "in_scope",
@@ -524,9 +526,21 @@ export function demoDeletePin(bundle: ReviewBundle, pinId: string): ReviewBundle
   return nextBundle;
 }
 
-export function demoAddReply(bundle: ReviewBundle, pinId: string, body: string): ReviewBundle {
+export function demoAddReply(
+  bundle: ReviewBundle,
+  pinId: string,
+  body: string,
+  audio?: { blob: Blob; durationSec: number; previewUrl: string }
+): ReviewBundle {
   const now = new Date().toISOString();
   const sessionId = bundle.actor.guestId ?? bundle.actor.ownerId ?? "demo-actor";
+  const audioUrl =
+    audio && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(audio.blob)
+      : audio?.previewUrl;
+  const fallbackBody = audio
+    ? `Voice note (${Math.floor(audio.durationSec / 60)}:${String(audio.durationSec % 60).padStart(2, "0")})`
+    : "";
   const reply: PinCommentRecord = {
     id: `demo-c-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
     project_id: bundle.project.id,
@@ -534,7 +548,10 @@ export function demoAddReply(bundle: ReviewBundle, pinId: string, body: string):
     author_name: bundle.actor.name,
     author_role: bundle.actor.role,
     author_session_id: sessionId,
-    body,
+    body: body.trim() || fallbackBody,
+    attachment_path: audioUrl ?? null,
+    attachment_kind: audioUrl ? "audio" : null,
+    attachment_url: audioUrl,
     edited_at: null,
     deleted_at: null,
     created_at: now,
@@ -724,7 +741,18 @@ export function demoReorderFrames(bundle: ReviewBundle, orderedFrameIds: string[
  */
 export function demoUploadVersion(
   bundle: ReviewBundle,
-  input: { notes: string; frames: { file: File; title: string; width: number; height: number }[] }
+  input: {
+    notes: string;
+    versionMode?: DesignVersionRecord["version_mode"];
+    frames: {
+      file: File;
+      title: string;
+      width: number;
+      height: number;
+      mediaType?: DesignFrameRecord["media_type"];
+      frameMeta?: Record<string, unknown> | null;
+    }[];
+  }
 ): ReviewBundle {
   if (input.frames.length === 0) throw new Error("Pilih minimal 1 gambar.");
   const latest = latestOf(bundle);
@@ -745,6 +773,7 @@ export function demoUploadVersion(
     approval_method: null,
     approval_source: null,
     approval_note: null,
+    version_mode: input.versionMode ?? "standard",
     created_at: now,
   };
   const frames: DesignFrameRecord[] = input.frames.map((fr, i) => {
@@ -754,12 +783,12 @@ export function demoUploadVersion(
       version_id: versionId,
       project_id: bundle.project.id,
       title: fr.title.trim().slice(0, 120) || `Frame ${i + 1}`,
-      media_type: "image",
+      media_type: fr.mediaType ?? "image",
       image_path: url,
       signed_url: url,
       width_px: fr.width,
       height_px: fr.height,
-      frame_meta: null,
+      frame_meta: fr.frameMeta ?? null,
       sort_order: i,
     };
   });
@@ -1018,6 +1047,79 @@ export function demoVerifyPinFix(
       },
       ...bundle.activities,
     ],
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoVoteConcept(
+  bundle: ReviewBundle,
+  versionId: string,
+  frameId: string
+): ReviewBundle {
+  const version = bundle.versions.find((v) => v.id === versionId);
+  if (!version) throw new Error("Versi tidak ditemukan.");
+  const frame = bundle.frames.find((f) => f.id === frameId && f.version_id === versionId);
+  if (!frame) throw new Error("Frame tidak ditemukan.");
+
+  assertCanVoteConcept({ project: getDemoPolicyProject(bundle), version });
+
+  const currentList = bundle.conceptVotes ?? [];
+  const versionFrameIds = new Set(
+    bundle.frames.filter((f) => f.version_id === versionId).map((f) => f.id)
+  );
+  const existingVoted = currentList.find(
+    (cv) => versionFrameIds.has(cv.frame_id) && cv.viewer_voted
+  );
+
+  const countMap = new Map<string, number>();
+  for (const cv of currentList) {
+    countMap.set(cv.frame_id, cv.count);
+  }
+  if (existingVoted) {
+    countMap.set(
+      existingVoted.frame_id,
+      Math.max(0, (countMap.get(existingVoted.frame_id) ?? 1) - 1)
+    );
+  }
+  const toggledOff = existingVoted?.frame_id === frameId;
+  if (!toggledOff) {
+    countMap.set(frameId, (countMap.get(frameId) ?? 0) + 1);
+  }
+
+  const nextVotes = Array.from(countMap.entries())
+    .filter(([, cnt]) => cnt > 0)
+    .map(([fId, count]) => ({
+      frame_id: fId,
+      count,
+      viewer_voted: !toggledOff && fId === frameId,
+    }));
+
+  const next: ReviewBundle = {
+    ...bundle,
+    conceptVotes: nextVotes,
+  };
+  saveAndBroadcastDemoBundle(next);
+  return next;
+}
+
+export function demoSelectConceptWinner(
+  bundle: ReviewBundle,
+  versionId: string,
+  frameId: string
+): ReviewBundle {
+  if (bundle.actor.role !== "owner") {
+    throw new Error("Hanya pemilik proyek yang dapat memilih pemenang.");
+  }
+  const version = bundle.versions.find((v) => v.id === versionId);
+  if (!version) throw new Error("Versi tidak ditemukan.");
+  if (version.status === "approved") throw new Error("Versi sudah di-ACC.");
+
+  const next: ReviewBundle = {
+    ...bundle,
+    versions: bundle.versions.map((v) =>
+      v.id === versionId ? { ...v, winning_frame_id: frameId } : v
+    ),
   };
   saveAndBroadcastDemoBundle(next);
   return next;
