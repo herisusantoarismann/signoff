@@ -22,6 +22,23 @@ export function describeActivity(
       const frames = typeof m.frameCount === "number" ? ` (${m.frameCount} frame)` : "";
       return `mengunggah versi${version}${frames}`;
     }
+    case "extension_captured": {
+      const frames = typeof m.frameCount === "number" ? ` (${m.frameCount} frame)` : "";
+      return `mengirim capture browser${version}${frames}`;
+    }
+    case "concept_voted": {
+      const title = typeof m.frameTitle === "string" && m.frameTitle ? `: ${m.frameTitle}` : "";
+      return `memilih konsep${title}`;
+    }
+    case "concept_winner_selected": {
+      const title = typeof m.frameTitle === "string" && m.frameTitle ? `: ${m.frameTitle}` : "";
+      return `menetapkan pemenang konsep${title}`;
+    }
+    case "tasks_exported": {
+      const provider = typeof m.provider === "string" ? m.provider : "task tracker";
+      const count = typeof m.count === "number" ? ` (${m.count} pin)` : "";
+      return `mengekspor task ke ${provider}${count}`;
+    }
     case "pin_created":
       return `menambahkan${pin}`;
     case "feedback_submitted": {

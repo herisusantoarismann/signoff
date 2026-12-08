@@ -79,4 +79,34 @@ describe("Supabase Migration & RLS 002 Invariants", () => {
       expect(withoutComments).not.toMatch(/\bTO\s+(anon|public)\b/i);
     }
   });
+
+  it("enforces owner SELECT-only RLS and zero anon/public write policies on 005 migration", () => {
+    const m005 = fs.readFileSync(
+      path.join(MIGRATIONS_DIR, "005_phase3_workflow_media.sql"),
+      "utf8"
+    );
+    const tables = [
+      "concept_votes",
+      "owner_api_tokens",
+      "push_subscriptions",
+      "project_notification_subscribers",
+      "notification_jobs",
+      "owner_integrations",
+    ];
+    for (const t of tables) {
+      expect(m005).toContain(`ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY`);
+      expect(m005).toContain(`CREATE POLICY "${t}_owner_select"`);
+    }
+    const withoutComments = m005.replace(/--.*$/gm, "");
+    const policyStatements = withoutComments
+      .split(";")
+      .filter((stmt) => /\bCREATE POLICY\b/i.test(stmt));
+    expect(policyStatements).toHaveLength(tables.length);
+    for (const stmt of policyStatements) {
+      expect(stmt).toMatch(/\bFOR SELECT\b/i);
+      expect(stmt).toMatch(/\bTO authenticated\b/i);
+      expect(stmt).not.toMatch(/\bFOR\s+(ALL|INSERT|UPDATE|DELETE)\b/i);
+      expect(stmt).not.toMatch(/\bTO\s+(anon|public)\b/i);
+    }
+  });
 });

@@ -12,9 +12,14 @@ export type PinVisibility = "public" | "internal_team";
 export type ChangeOrderKind = "extra_round" | "out_of_scope_pin";
 export type ChangeOrderStatus = "proposed" | "accepted" | "declined";
 export type ProjectLocale = "id" | "en";
+export type VersionMode = "standard" | "concept_vote";
+export type TaskIntegrationProvider = "github" | "linear" | "trello";
 
 export type ActivityActionType =
   | "version_uploaded"
+  | "extension_captured"
+  | "concept_voted"
+  | "concept_winner_selected"
   | "pin_created"
   | "feedback_submitted"
   | "pin_status_changed"
@@ -30,6 +35,7 @@ export type ActivityActionType =
   | "change_order_proposed"
   | "change_order_accepted"
   | "change_order_declined"
+  | "tasks_exported"
   | "share_token_rotated"
   | "project_archived"
   | "project_unarchived";
@@ -71,7 +77,15 @@ export interface DesignVersionRecord {
   approval_method: ApprovalMethod | null;
   approval_source: ApprovalSource | null;
   approval_note: string | null;
+  version_mode?: VersionMode;
+  winning_frame_id?: string | null;
   created_at: string;
+}
+
+export interface ConceptVoteSummary {
+  frame_id: string;
+  count: number;
+  viewer_voted: boolean;
 }
 
 export interface DesignFrameRecord {
@@ -103,6 +117,9 @@ export interface PinCommentRecord {
   author_role: ActorRole;
   author_session_id: string | null;
   body: string;
+  attachment_path?: string | null;
+  attachment_kind?: "audio" | null;
+  attachment_url?: string;
   edited_at: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -119,6 +136,7 @@ export interface PinRecord {
   y_norm: number;
   w_norm: number | null;
   h_norm: number | null;
+  timestamp_ms?: number | null;
   status: PinStatus;
   scope_status: PinScopeStatus;
   visibility: PinVisibility;
@@ -187,6 +205,7 @@ export interface ReviewBundle {
   pins: PinRecord[];
   activities: ProjectActivityRecord[];
   changeOrders?: ChangeOrderRecord[];
+  conceptVotes?: ConceptVoteSummary[];
 }
 
 export const PIN_CATEGORY_LABELS: Record<PinCategory, string> = {
