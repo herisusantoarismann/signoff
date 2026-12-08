@@ -87,6 +87,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
     const yNorm = clamp01(Number(body.yNorm));
     const wNorm = kind === "box" ? clamp01(Number(body.wNorm)) : null;
     const hNorm = kind === "box" ? clamp01(Number(body.hNorm)) : null;
+    const timestampMs =
+      typeof body.timestampMs === "number" &&
+      Number.isFinite(body.timestampMs) &&
+      body.timestampMs >= 0
+        ? Math.min(3_600_000, Math.round(body.timestampMs))
+        : null;
     const isOwner = ctx.actor.role === "owner";
     const submittedAt = isOwner ? new Date().toISOString() : null;
 
@@ -104,6 +110,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
       p_author_session_id: ctx.actor.guestId ?? null,
       p_submitted_at: submittedAt,
       p_body: commentBody,
+      ...(timestampMs !== null ? { p_timestamp_ms: timestampMs } : {}),
     });
 
     if (rpcErr) throw rpcErr;

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { broadcastReviewEvent } from "@/lib/supabase/broadcast";
+import { enqueueOrDispatchNotification } from "@/lib/notifications/dispatch";
 import { assertCanApproveVersion, buildApprovalStatement } from "@/lib/future/revision-policy";
 import { normalizeLocale } from "@/lib/i18n";
 import { handleApiError } from "@/lib/supabase/http";
@@ -91,6 +92,15 @@ export async function POST(
     await broadcastReviewEvent(ctx.project.share_token, "version_approved", {
       version: updated,
     });
+
+    void enqueueOrDispatchNotification({
+      projectId: ctx.project.id,
+      recipientKind: "owner",
+      eventType: "version_approved",
+      title: `ACC! ${ctx.project.title} (${targetVersion.label})`,
+      body: `${ctx.actor.name} menyetujui ${targetVersion.label} sebagai versi final.`,
+      targetPath: `/projects/${ctx.project.id}`,
+    }).catch(() => undefined);
 
     return NextResponse.json({ version: updated });
   } catch (err) {
