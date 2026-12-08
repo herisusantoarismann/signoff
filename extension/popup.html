@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SignOff Capture</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        width: 320px;
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: #f3f3ef;
+        color: #141414;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      label {
+        display: block;
+        margin: 8px 0 4px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      input[type="text"],
+      input[type="password"],
+      select,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border: 1px solid #c9c9c0;
+        border-radius: 4px;
+        background: #fff;
+        font-size: 12px;
+      }
+      .checks {
+        display: flex;
+        gap: 10px;
+        margin: 8px 0;
+        font-size: 12px;
+      }
+      .checks label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin: 0;
+        font-weight: 500;
+      }
+      button {
+        width: 100%;
+        margin-top: 10px;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 4px;
+        background: #141414;
+        color: #f3f3ef;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #52524e;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>SignOff · Web Capture</h1>
+    <label for="base-url">SignOff URL</label>
+    <input id="base-url" type="text" value="http://localhost:3000" />
+
+    <label for="token">Extension Token (from /settings)</label>
+    <input id="token" type="password" placeholder="sgo_ext_..." />
+    <button id="load-projects" type="button">Load Projects</button>
+
+    <label for="project">Project</label>
+    <select id="project"></select>
+
+    <div class="checks">
+      <label><input id="cap-desktop" type="checkbox" checked /> Desktop</label>
+      <label><input id="cap-mobile" type="checkbox" /> Mobile (390px)</label>
+    </div>
+
+    <label for="notes">Release Notes</label>
+    <textarea id="notes" rows="2" placeholder="Staging capture + telemetry"></textarea>
+
+    <button id="capture-btn" type="button">Capture &amp; Upload Version</button>
+    <div id="status" class="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>
