@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
     const noIndex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
       { source: "/brand/:path*", headers: assetCache },
+      { source: "/pdf/:path*", headers: assetCache },
       // ":path+" (not "*"): the files under /demo/, never the /demo page HTML itself, which
       // would otherwise stay in browsers for a day after a deploy.
       { source: "/demo/:path+", headers: assetCache },
