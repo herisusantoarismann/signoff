@@ -27,8 +27,8 @@ _Authentication → URL Configuration_
 
 _Authentication → Emails → SMTP Settings_
 
-- [ ] **Connect your own SMTP.** Supabase's built-in sender is only for testing: it allows very few emails per hour, so sign-up confirmations and magic links stall as soon as a few people register. A free option: [Resend](https://resend.com) (verify your domain, then use host `smtp.resend.com`, port `465`, user `resend`, password = API key).
-- [ ] Sender name `SignOff`, sender address on your own domain (e.g. `noreply@<your-domain>`).
+- [ ] **Connect your own SMTP.** Supabase's built-in sender is only for testing: it allows very few emails per hour, so sign-up confirmations and magic links stall as soon as a few people register. A free zero-domain option: **Gmail SMTP** (`smtp.gmail.com`, port `465`, user = your Gmail address, password = 16-char Google App Password; reuse the same credentials in `SMTP_USER` / `SMTP_PASS` if you also want email alert fallback for clients).
+- [ ] Sender name `SignOff`, sender address matching your Gmail / custom SMTP address.
 
 _Authentication → Email Templates_
 
