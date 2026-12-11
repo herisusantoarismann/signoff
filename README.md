@@ -45,7 +45,9 @@ Open `http://localhost:3000/demo` in two separate tabs to see real-time sync bet
    1. [supabase/migrations/001_initial_schema.sql](supabase/migrations/001_initial_schema.sql) — core tables, atomic `create_pin(...)` RPC, and private Storage bucket `design-assets`.
    2. [supabase/migrations/002_owner_read_only_rls.sql](supabase/migrations/002_owner_read_only_rls.sql) — restricts owner RLS policies to read-only (`FOR SELECT` only) so all mutations must pass through Route Handlers.
    3. [supabase/migrations/003_change_orders.sql](supabase/migrations/003_change_orders.sql) — contract quota `contract_config`, `scope_status`, and paid `change_orders` addendums.
-   4. [supabase/migrations/004_phase2_collab_fix_and_locale.sql](supabase/migrations/004_phase2_collab_fix_and_locale.sql) — `final_approver_name`, per-project `locale`, `pin_votes`, `client_verified_at`, and `owner_project_analytics` view.
+   4. [supabase/migrations/004_collab_fix_and_locale.sql](supabase/migrations/004_collab_fix_and_locale.sql) — `final_approver_name`, per-project `locale`, `pin_votes`, `client_verified_at`, and `owner_project_analytics` view.
+   5. [supabase/migrations/005_workflow_and_media.sql](supabase/migrations/005_workflow_and_media.sql) — `concept_votes`, `owner_api_tokens`, push/email subscriptions & notification batch queue, video timecodes, voice notes, and developer task exports.
+   6. [supabase/migrations/006_agency_scale_and_payments.sql](supabase/migrations/006_agency_scale_and_payments.sql) — `team_members` roles & `internal_team` notes, white-label branding, Client Portal (`clients`), and Two-Track zero-escrow payments (`owner_payment_configs`, `payment_invoices`).
 2. **Prepare `.env.local`:** copy [.env.example](.env.example) to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL` (or `SUPABASE_URL`, auto-bridged in [next.config.ts](next.config.ts))
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -137,10 +139,9 @@ The full specification lives in [AGENTS.md](AGENTS.md). Key rules before changin
 | Architecture Decision Records (ADRs)                         | [docs/adr/README.md](docs/adr/README.md)               |
 | Product MVP scope, personas & non-goals                      | [docs/PRD.md](docs/PRD.md)                             |
 | System topology, API contracts, Realtime, i18n & coordinates | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)           |
-| Postgres schema, Storage paths & Phase 2–4 hooks             | [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md)     |
+| Postgres schema, Storage paths & RLS policies                | [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md)     |
 | Dual-actor security, rate limits & permission matrix         | [docs/SECURITY_AND_AUTH.md](docs/SECURITY_AND_AUTH.md) |
 | Design system, canvas, slider & mobile layout                | [docs/UI_UX_GUIDELINES.md](docs/UI_UX_GUIDELINES.md)   |
 | Screen inventory, modals, overlays & UX edge cases           | [docs/SCREENS.md](docs/SCREENS.md)                     |
 | Visual identity, SVG logos & copy tone                       | [docs/BRANDING.md](docs/BRANDING.md)                   |
-| Post-MVP roadmap                                             | [docs/FUTURE_ROADMAP.md](docs/FUTURE_ROADMAP.md)       |
 | Release history & versions (`SemVer`)                        | [CHANGELOG.md](CHANGELOG.md)                           |

@@ -22,7 +22,7 @@ Phase 3 release (**Workflow Automation & Multi-Format Media**), adding browser-r
 
 ### Changed & Fixed
 
-- **Documentation:** Updated [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md), and [`.env.example`](.env.example) with Phase 3 workflows and zero-domain Gmail SMTP setup.
+- **Documentation:** Updated [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), and [`.env.example`](.env.example) with workflow, notification, and zero-domain Gmail SMTP setup.
 - **Test Coverage:** Expanded automated suite to `47` Vitest files with `645` passing unit, component, page, security, and migration tests.
 
 ## [1.1.0] — 2026-12-07

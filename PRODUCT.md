@@ -22,7 +22,7 @@ Replace scattered WhatsApp screenshot feedback ("geser dikit bagian kiri itu") w
 
 ## Positioning
 
-Review and approval in one flow, free-tier friendly, zero login for clients, built around WhatsApp habits (WA-ready summaries, share via WA). The sign-off is the product's endpoint: an approved version is locked and recorded with name, statement and time. Phase 2 adds revision quotas and paid Change Orders.
+Review and approval in one flow, free-tier friendly, zero login for clients, built around WhatsApp habits (WA-ready summaries, share via WA). The sign-off is the product's endpoint: an approved version is locked and recorded with name, statement and time, backed by contract revision quotas and paid Change Orders.
 
 ## Operating Context
 

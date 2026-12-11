@@ -106,6 +106,6 @@ To keep MVP focused and shippable on Vercel + Supabase Free Tier, do **NOT** imp
 - **NOT** a live website `<iframe>` proxy or server-side headless browser (blocked by `X-Frame-Options` & Vercel serverless limits).
 - **NOT** a Revision Quota / Paid Change Order enforcement UI in v1 (handled via scope/change-order modules).
 - **NOT** a custodian escrow payment processor (payments use direct BYO gateway links or manual transfer proof).
-- **NOT** multi-page PDF rendering, video timestamp pinning, voice-note comments, or team workspaces in v1 core (covered by dedicated workflow/agency modules; see `docs/FUTURE_ROADMAP.md`).
+- **NOT** multi-page PDF rendering, video timestamp pinning, voice-note comments, or team workspaces in v1 core (covered by dedicated workflow/agency modules; see `docs/ARCHITECTURE.md`).
 - **NOT** unrequested automatic spam emails on every click (uses the in-app New Feedback Badge plus opt-in batched notifications).
 - **NOT** AI-powered feedback rewriting or summarization (per-request API cost conflicts with the free-tier goal).
