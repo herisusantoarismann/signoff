@@ -11,7 +11,7 @@ Freelancers, UI/UX designers, and web developers frequently lose hours and proje
 - **Costly Alternatives:** Existing proofing tools (e.g., MarkUp.io at ~$79/mo, BugHerd at ~$42/mo, Pastel at ~$29–35/mo) are expensive or restrictive for solo freelancers.
 - **Unclear Final Approval:** Without an explicit Sign-Off lock, clients keep asking for "one more small tweak" weeks after saying a design looked okay.
 
-**SignOff** solves this in MVP with a free-tier-friendly, responsive visual pinning & approval workspace (`v1 → v2 → Approved`), while laying clean architectural rails for Phase 2–4 scope & revision-quota controls.
+**SignOff** solves this in v1 with a free-tier-friendly, responsive visual pinning & approval workspace (`v1 → v2 → Approved`), while laying clean architectural rails for scope control, media proofing, agency branding, and direct payments.
 
 ---
 
@@ -63,7 +63,7 @@ Freelancers, UI/UX designers, and web developers frequently lose hours and proje
 
 ### 3.6 Sign-Off & Workflow Quick-Wins
 
-Priority **P0** = must ship in MVP; **P1** = ship if time allows (still MVP-scoped, no Phase 2 logic).
+Priority **P0** = core essentials; **P1** = workflow polish items.
 
 | Priority | Feature                                          | Behavior                                                                                                                                                                                                                                |
 | -------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,8 +104,8 @@ To keep MVP focused and shippable on Vercel + Supabase Free Tier, do **NOT** imp
 
 - **NOT** a graphic/vector editor (no layer editing, brushes, or text editing like Figma/Canva).
 - **NOT** a live website `<iframe>` proxy or server-side headless browser (blocked by `X-Frame-Options` & Vercel serverless limits).
-- **NOT** a Revision Quota / Paid Change Order enforcement UI (deferred to Phase 2; schema hooks only in MVP).
-- **NOT** a payment gateway (Midtrans/Xendit/Stripe).
-- **NOT** multi-page PDF rendering, video timestamp pinning, voice-note comments, or team workspaces (deferred to Phase 3–4; see `docs/FUTURE_ROADMAP.md`).
-- **NOT** email/push notifications (MVP uses the in-app New Feedback Badge; batched notifications are Phase 3).
+- **NOT** a Revision Quota / Paid Change Order enforcement UI in v1 (handled via scope/change-order modules).
+- **NOT** a custodian escrow payment processor (payments use direct BYO gateway links or manual transfer proof).
+- **NOT** multi-page PDF rendering, video timestamp pinning, voice-note comments, or team workspaces in v1 core (covered by dedicated workflow/agency modules; see `docs/FUTURE_ROADMAP.md`).
+- **NOT** unrequested automatic spam emails on every click (uses the in-app New Feedback Badge plus opt-in batched notifications).
 - **NOT** AI-powered feedback rewriting or summarization (per-request API cost conflicts with the free-tier goal).

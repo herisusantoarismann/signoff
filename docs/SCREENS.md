@@ -416,7 +416,7 @@ Opening this page calls `POST /api/projects/[id]/seen` (resets the badge).
 | `E02` | Magic link      | Same template family; states the link's expiry.       |
 | `E03` | Reset password  | Same; says to ignore it if the user did not ask.      |
 
-(Feedback and approval notification emails are Phase 3. In MVP, the dashboard badge does that job.)
+(Project review updates use the dashboard badge plus opt-in Web Push / email notifications.)
 
 ---
 

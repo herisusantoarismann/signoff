@@ -9,7 +9,7 @@
 ## 1. Brand Essence & Purpose
 
 - **Meaning of "SignOff":** In creative, UI/UX, and software freelance work, _Sign-Off_ is the decisive moment when a client confirms: _"Approved — final, ready to ship / invoice."_ Freelancers rarely burn out from doing the work; they burn out from unclear feedback loops and never knowing when revisions end.
-- **Purpose:** Transform scattered WhatsApp screenshot markups into a calm, pinpoint-accurate review workspace that guides every project from `v1` feedback to an explicit, timestamped **Client Sign-Off** (and in Phase 2, protects scope & revision quotas automatically).
+- **Purpose:** Transform scattered WhatsApp screenshot markups into a calm, pinpoint-accurate review workspace that guides every project from `v1` feedback to an explicit, timestamped **Client Sign-Off**, while protecting scope & revision quotas automatically.
 - **Brand Archetype:** _The Calm Architect_ — composed, precise, fair, and objective. The system enforces boundaries politely so the freelancer stays collaborative, never defensive.
 
 ---
