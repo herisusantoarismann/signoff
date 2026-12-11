@@ -5,7 +5,7 @@ import { handleApiError, requireOwnerProject } from "@/lib/supabase/http";
 export async function POST(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    const check = await requireOwnerProject(id);
+    const check = await requireOwnerProject(id, "reviewer");
     if ("response" in check) return check.response;
 
     const admin = createAdminSupabaseClient();

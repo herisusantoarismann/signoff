@@ -18,7 +18,7 @@ import {
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id: projectId } = await context.params;
-    const check = await requireOwnerProject(projectId);
+    const check = await requireOwnerProject(projectId, "designer");
     if ("response" in check) return check.response;
 
     if (check.project.archived_at) {

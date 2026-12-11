@@ -14,6 +14,11 @@ export type ChangeOrderStatus = "proposed" | "accepted" | "declined";
 export type ProjectLocale = "id" | "en";
 export type VersionMode = "standard" | "concept_vote";
 export type TaskIntegrationProvider = "github" | "linear" | "trello";
+export type TeamRole = "owner" | "designer" | "reviewer";
+export type PaymentTrack = "gateway" | "manual";
+export type PaymentProvider =
+  "midtrans" | "xendit" | "mayar" | "stripe" | "bank_transfer" | "ewallet" | "qris";
+export type PaymentInvoiceStatus = "unpaid" | "pending_proof" | "paid" | "rejected";
 
 export type ActivityActionType =
   | "version_uploaded"
@@ -36,6 +41,13 @@ export type ActivityActionType =
   | "change_order_accepted"
   | "change_order_declined"
   | "tasks_exported"
+  | "team_member_added"
+  | "team_member_removed"
+  | "invoice_created"
+  | "payment_link_generated"
+  | "payment_proof_submitted"
+  | "payment_confirmed"
+  | "payment_rejected"
   | "share_token_rotated"
   | "project_archived"
   | "project_unarchived";
@@ -49,6 +61,7 @@ export interface ContractConfig {
 export interface ProjectRecord {
   id: string;
   owner_id: string;
+  client_id?: string | null;
   title: string;
   client_name: string | null;
   share_token: string;
@@ -178,11 +191,55 @@ export interface ProjectActivityRecord {
   created_at: string;
 }
 
+export interface WhiteLabelBranding {
+  brandLogoUrl?: string | null;
+  brandAccentColor?: string | null;
+  customDomain?: string | null;
+  hideSignoffBadge?: boolean;
+}
+
+export interface PublicPaymentOption {
+  id: string;
+  track: PaymentTrack;
+  provider: PaymentProvider;
+  label: string;
+  accountDetails: {
+    bankName?: string;
+    accountNumber?: string;
+    accountHolder?: string;
+    instructions?: string;
+    qrisUrl?: string | null;
+  };
+}
+
+export interface PaymentInvoiceRecord {
+  id: string;
+  project_id: string;
+  change_order_id: string | null;
+  title: string;
+  amount_idr: number;
+  status: PaymentInvoiceStatus;
+  payment_track: PaymentTrack | null;
+  gateway_provider: string | null;
+  payment_url: string | null;
+  selected_method_label: string | null;
+  proof_path: string | null;
+  proof_url?: string | null;
+  proof_note: string | null;
+  rejection_reason: string | null;
+  submitted_by_name: string | null;
+  submitted_at: string | null;
+  paid_at: string | null;
+  verified_by_name: string | null;
+  created_at: string;
+}
+
 export interface ReviewActor {
   role: ActorRole;
   name: string;
   ownerId?: string;
   guestId?: string;
+  teamRole?: TeamRole;
 }
 
 export interface ReviewBundle {
@@ -190,11 +247,13 @@ export interface ReviewBundle {
     id: string;
     title: string;
     client_name: string | null;
+    client_id?: string | null;
     share_token: string;
     has_passcode: boolean;
     review_due_at: string | null;
     archived_at: string | null;
     studio_name: string | null;
+    branding?: WhiteLabelBranding;
     contract_config?: ContractConfig | null;
     final_approver_name?: string | null;
     locale?: ProjectLocale;
@@ -206,6 +265,8 @@ export interface ReviewBundle {
   activities: ProjectActivityRecord[];
   changeOrders?: ChangeOrderRecord[];
   conceptVotes?: ConceptVoteSummary[];
+  paymentOptions?: PublicPaymentOption[];
+  paymentInvoices?: PaymentInvoiceRecord[];
 }
 
 export const PIN_CATEGORY_LABELS: Record<PinCategory, string> = {

@@ -13,13 +13,14 @@ import { hashPasscode, validatePasscodeFormat } from "@/lib/security/guest-sessi
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    const check = await requireOwnerProject(id);
+    const check = await requireOwnerProject(id, "reviewer");
     if ("response" in check) return check.response;
 
     const bundle = await buildReviewBundle(check.project, {
       role: "owner",
       name: check.owner.studioName || check.owner.email || "Desainer",
       ownerId: check.owner.id,
+      ...(check.teamRole !== "owner" ? { teamRole: check.teamRole } : {}),
     });
 
     return NextResponse.json(bundle);

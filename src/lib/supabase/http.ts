@@ -1,9 +1,13 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { getAuthenticatedOwner } from "@/lib/security/actor";
+import {
+  getAuthenticatedOwner,
+  resolveProjectTeamRole,
+  teamRoleAtLeast,
+} from "@/lib/security/actor";
 import { PolicyError } from "@/lib/future/revision-policy";
-import type { ProjectRecord } from "@/lib/domain/types";
+import type { ProjectRecord, TeamRole } from "@/lib/domain/types";
 
 export function handleApiError(err: unknown) {
   if (err instanceof PolicyError) {
@@ -14,10 +18,14 @@ export function handleApiError(err: unknown) {
   return NextResponse.json({ error: "Terjadi kesalahan server. Coba lagi." }, { status: 500 });
 }
 
-export async function requireOwnerProject(projectId: string): Promise<
+export async function requireOwnerProject(
+  projectId: string,
+  minRole: TeamRole = "owner"
+): Promise<
   | {
       owner: NonNullable<Awaited<ReturnType<typeof getAuthenticatedOwner>>>;
       project: ProjectRecord;
+      teamRole: TeamRole;
     }
   | { response: NextResponse }
 > {
@@ -27,18 +35,49 @@ export async function requireOwnerProject(projectId: string): Promise<
   }
 
   const admin = createAdminSupabaseClient();
-  const { data: project } = await admin
+  const { data: ownedProject } = await admin
     .from("projects")
     .select("*")
     .eq("id", projectId)
     .eq("owner_id", owner.id)
     .maybeSingle();
 
+  if (ownedProject) {
+    return { owner, project: ownedProject as ProjectRecord, teamRole: "owner" };
+  }
+
+  if (minRole === "owner") {
+    return { response: NextResponse.json({ error: "Proyek tidak ditemukan" }, { status: 404 }) };
+  }
+
+  const { data: project } = await admin
+    .from("projects")
+    .select("*")
+    .eq("id", projectId)
+    .maybeSingle();
+
   if (!project) {
     return { response: NextResponse.json({ error: "Proyek tidak ditemukan" }, { status: 404 }) };
   }
 
-  return { owner, project: project as ProjectRecord };
+  const typedProject = project as ProjectRecord;
+  const teamRole = await resolveProjectTeamRole(typedProject.owner_id, owner.id, owner.email);
+  if (!teamRole) {
+    return { response: NextResponse.json({ error: "Proyek tidak ditemukan" }, { status: 404 }) };
+  }
+  if (!teamRoleAtLeast(teamRole, minRole)) {
+    return {
+      response: NextResponse.json(
+        {
+          error: "Peran tim kamu tidak memiliki izin untuk aksi ini.",
+          code: "TEAM_ROLE_FORBIDDEN",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { owner, project: typedProject, teamRole };
 }
 
 /**
