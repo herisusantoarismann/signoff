@@ -28,6 +28,7 @@ const serverOnlyModules = [
       "@/lib/security/actor",
       "@/lib/security/extension-tokens",
       "@/lib/security/token-cipher",
+      "@/lib/payments/gateway-server",
       "@/lib/notifications/dispatch",
       "@/lib/upload/orphan-cleanup",
     ],
