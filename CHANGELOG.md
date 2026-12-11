@@ -5,6 +5,23 @@ Format mengacu pada [Keep a Changelog](https://keepachangelog.com/id/1.0.0/) dan
 
 ---
 
+## [1.3.0] — 2026-12-11
+
+Agency Scale, Client Portal & Zero-Escrow Payments release, adding studio team roles with internal-only notes, custom white-label branding, persistent client portals, and direct Two-Track zero-escrow payment workflows.
+
+### Added
+
+- **Team Workspaces, Roles & Internal-Only Notes:** Studio team invitations and role enforcement (`owner`, `designer`, `reviewer`) via `team_members`, [`/api/team`](src/app/api/team/route.ts), and lazy [`TeamMembersCard`](src/components/molecules/TeamMembersCard.tsx), plus private `internal_team` pins & comments isolated from guest `/r/[token]` responses, Realtime broadcasts, and `/demo` client tabs.
+- **Custom White-Label Branding:** Per-studio logo uploads (`branding/{ownerId}/logo.{ext}`), `#RRGGBB` accent color theming, optional `custom_domain`, and `hide_signoff_badge` toggle managed via [`white-label.ts`](src/lib/branding/white-label.ts), [`/api/account/branding`](src/app/api/account/branding/route.ts), and [`WhiteLabelBrandingCard`](src/components/molecules/WhiteLabelBrandingCard.tsx) applied across `/r/[token]` and `/c/[clientToken]`.
+- **Persistent Client Portal (`/c/[clientToken]`):** Dedicated read-only multi-project portal backed by `clients` & `projects.client_id`, [`/api/clients`](src/app/api/clients/route.ts), [`/api/portal/[clientToken]`](src/app/api/portal/%5BclientToken%5D/route.ts), [`ClientsPortalCard`](src/components/molecules/ClientsPortalCard.tsx), and [`/c/[clientToken]`](src/app/c/%5BclientToken%5D/page.tsx).
+- **Two-Track Zero-Escrow Payments:** AES-256-GCM encrypted Track 1 BYO payment gateway configs (`midtrans`, `xendit`, `mayar`, `stripe` with cryptographic webhooks at [`/api/webhooks/payments/[configId]`](src/app/api/webhooks/payments/%5BconfigId%5D/route.ts)) and Track 2 manual bank transfer / e-wallet / static QRIS proof uploads (`design-assets`), managed via [`gateway-server.ts`](src/lib/payments/gateway-server.ts), [`/api/payment-configs`](src/app/api/payment-configs/route.ts), [`/api/projects/[id]/invoices`](src/app/api/projects/%5Bid%5D/invoices/route.ts), [`PaymentConfigsCard`](src/components/molecules/PaymentConfigsCard.tsx), and [`PaymentPanelModal`](src/components/molecules/PaymentPanelModal.tsx) with instant notifications & Realtime `invoice_updated` sync.
+- **Database Migration `006`:** Added [`006_agency_scale_and_payments.sql`](supabase/migrations/006_agency_scale_and_payments.sql) adding `team_members`, `clients`, `owner_payment_configs`, `payment_invoices`, branding & portal columns, 15-argument `create_pin(..., p_visibility)`, and team/payment activity events.
+
+### Changed & Fixed
+
+- **Naming & Documentation Hygiene:** Standardized migration filenames (`004_collab_fix_and_locale.sql`, `005_workflow_and_media.sql`, `006_agency_scale_and_payments.sql`), feature-based test suite filenames, docs, and architecture guides; retired `FUTURE_ROADMAP.md`.
+- **Test Coverage & Guardrails:** Added server-only ESLint boundary for `gateway-server.ts` and expanded automated suite to `51` Vitest files with `660` passing unit, component, page, security, and migration tests.
+
 ## [1.2.0] — 2026-12-08
 
 Phase 3 release (**Workflow Automation & Multi-Format Media**), adding browser-rendered multi-page PDF proofing, A/B concept voting, Chrome Extension capture with console telemetry, two-way Web Push & Gmail SMTP notifications, HTML5 video timecode pinning, voice-note replies, and developer task exports.
@@ -60,6 +77,7 @@ Rilis perdana **SignOff MVP** (_Visual Review & Revision Control Built for Clean
 - **SEO, Performa, Observabilitas & Dokumentasi:** Centralized SEO [`src/lib/seo/`](src/lib/seo/index.ts) (`sitemap.ts`, `robots.ts`, `manifest.ts`, `opengraph-image.tsx`), code-splitting dialog berat via `next/dynamic`, instrumentation hook [`src/instrumentation.ts`](src/instrumentation.ts), template email Bahasa Indonesia [`supabase/templates/`](supabase/templates/README.md), serta [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/CODING_RULES.md](docs/CODING_RULES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), dan [ADR 0001–0009](docs/adr/README.md).
 - **Kualitas & Pengujian Otomatis:** Pipeline CI GitHub Actions + Husky (`lint-staged`, Commitlint ringan), unit & integration tests Vitest (`551/551` tests), dan E2E Playwright (`e2e/`).
 
+[1.3.0]: https://github.com/herisusantoarismann/signoff/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/herisusantoarismann/signoff/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/herisusantoarismann/signoff/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/herisusantoarismann/signoff/releases/tag/v1.0.0
