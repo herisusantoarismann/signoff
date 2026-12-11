@@ -1,4 +1,4 @@
--- SignOff Phase 2.2: Out of Scope Pin Tagging & Change Orders
+-- SignOff: Out of Scope Pin Tagging & Change Orders
 -- Follows Invariant 2 (no anon writes; owners have read-only RLS SELECT)
 
 CREATE TABLE IF NOT EXISTS public.change_orders (
