@@ -10,6 +10,7 @@ import { ContractQuotaBadge } from "@/components/atoms/ContractQuotaBadge";
 import { InlineError } from "@/components/atoms/InlineError";
 import { CreateProjectModal } from "@/components/molecules/CreateProjectModal";
 import { DeleteProjectDialog } from "@/components/molecules/DeleteProjectDialog";
+import { ClientsPortalCard } from "@/components/molecules/ClientsPortalCard";
 import { useToast } from "@/components/providers/ToastProvider";
 import { computeRevisionQuota } from "@/lib/future/contract-quota";
 import { formatRelativeTime, getDeadlineState } from "@/lib/utils/dates";
@@ -19,6 +20,7 @@ interface DashboardProject {
   id: string;
   title: string;
   client_name: string | null;
+  client_id?: string | null;
   contract_config?: ContractConfig | null;
   review_due_at: string | null;
   archived_at: string | null;
@@ -448,6 +450,8 @@ export default function DashboardPage() {
             })
           )}
         </div>
+
+        {!loading && !error && <ClientsPortalCard projects={projects} />}
       </main>
 
       <CreateProjectModal

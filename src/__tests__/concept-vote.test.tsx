@@ -9,7 +9,7 @@ import {
 } from "@/lib/demo/demo-store";
 import type { ReviewBundle } from "@/lib/domain/types";
 
-describe("Phase 3.2 A/B Concept Vote Mode", () => {
+describe("A/B Concept Vote Mode", () => {
   it("renders concepts side by side, handles votes, winner selection, and frame inspection", async () => {
     const onVote = vi.fn(async () => {});
     const onWinner = vi.fn(async () => {});

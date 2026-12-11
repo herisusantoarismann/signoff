@@ -12,7 +12,7 @@ import {
   buildApprovalStatement,
 } from "@/lib/future/revision-policy";
 
-describe("Phase 2.3–2.7 pure engines (analytics, visual diff, i18n, policies)", () => {
+describe("Collaboration Engines (analytics, visual diff, i18n, policies)", () => {
   it("computes accurate freelancer business analytics metrics and category breakdown", () => {
     const empty = computeBusinessAnalytics({
       projects: [],

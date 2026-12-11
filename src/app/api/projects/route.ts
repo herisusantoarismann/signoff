@@ -21,7 +21,7 @@ export async function GET() {
     const { data: projects, error } = await admin
       .from("projects")
       .select(
-        "id, owner_id, title, client_name, share_token, passcode_hash, contract_config, final_approver_name, locale, review_due_at, owner_last_viewed_at, archived_at, created_at"
+        "id, owner_id, title, client_name, client_id, share_token, passcode_hash, contract_config, final_approver_name, locale, review_due_at, owner_last_viewed_at, archived_at, created_at"
       )
       .eq("owner_id", owner.id)
       .order("created_at", { ascending: false });
@@ -83,6 +83,9 @@ export async function GET() {
         id: p.id,
         title: p.title,
         client_name: p.client_name,
+        ...((p as { client_id?: string | null }).client_id !== undefined
+          ? { client_id: (p as { client_id?: string | null }).client_id }
+          : {}),
         share_token: p.share_token,
         has_passcode: Boolean(p.passcode_hash),
         review_due_at: p.review_due_at,

@@ -1,7 +1,7 @@
--- SignOff Phase 2.3–2.7: Collaboration, Client Fix Confirmation, Analytics View & Bilingual Locale
+-- SignOff: Collaboration, Client Fix Confirmation, Analytics View & Bilingual Locale
 -- Preserves Invariant 2 (no anon/public writes; owner RLS policies are SELECT-only)
 
--- 2.3 Designated Final Approver & 2.7 Per-Project Client Locale
+-- Designated Final Approver & Per-Project Client Locale
 ALTER TABLE public.projects
   ADD COLUMN IF NOT EXISTS final_approver_name text
     CHECK (final_approver_name IS NULL OR length(trim(final_approver_name)) BETWEEN 1 AND 80),

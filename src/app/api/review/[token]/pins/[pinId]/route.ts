@@ -56,6 +56,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Pin tidak ditemukan." }, { status: 404 });
     }
 
+    if (loaded.pin.visibility === "internal_team" && ctx.actor.role !== "owner") {
+      return NextResponse.json({ error: "Pin internal hanya untuk tim." }, { status: 403 });
+    }
+
     assertCanMutateReview({
       project: ctx.project,
       version: loaded.version,
@@ -68,6 +72,7 @@ export async function PATCH(
     }
     const updates: Record<string, unknown> = {};
     const isOwner = ctx.actor.role === "owner";
+    const canManageTeamWorkflow = isOwner && ctx.actor.teamRole !== "reviewer";
     const isOwnClientPin =
       ctx.actor.role === "client" &&
       ctx.actor.guestId &&
@@ -77,7 +82,7 @@ export async function PATCH(
       if (!ALLOWED_STATUSES.has(body.status)) {
         return NextResponse.json({ error: "Status pin tidak valid." }, { status: 400 });
       }
-      if (isOwner) {
+      if (canManageTeamWorkflow) {
         updates.status = body.status;
       } else if (
         isOwnClientPin &&
@@ -141,7 +146,7 @@ export async function PATCH(
 
     const fullPin = { ...updated, comments: (comments ?? []) as PinCommentRecord[] };
 
-    if (updated.submitted_at !== null) {
+    if (updated.submitted_at !== null && updated.visibility !== "internal_team") {
       if (updates.status) {
         const actionType = updates.status === "resolved" ? "pin_resolved" : "pin_status_changed";
         await admin.from("project_activity").insert({
@@ -182,13 +187,17 @@ export async function DELETE(
       return NextResponse.json({ error: "Pin tidak ditemukan." }, { status: 404 });
     }
 
+    if (loaded.pin.visibility === "internal_team" && ctx.actor.role !== "owner") {
+      return NextResponse.json({ error: "Pin internal hanya untuk tim." }, { status: 403 });
+    }
+
     assertCanMutateReview({
       project: ctx.project,
       version: loaded.version,
       actorRole: ctx.actor.role,
     });
 
-    const isOwner = ctx.actor.role === "owner";
+    const isOwner = ctx.actor.role === "owner" && ctx.actor.teamRole !== "reviewer";
     const isOwnDraft =
       ctx.actor.role === "client" &&
       loaded.pin.submitted_at === null &&
@@ -213,7 +222,7 @@ export async function DELETE(
     const { error } = await admin.from("pins").delete().eq("id", pinId);
     if (error) throw error;
 
-    if (loaded.pin.submitted_at !== null) {
+    if (loaded.pin.submitted_at !== null && loaded.pin.visibility !== "internal_team") {
       await admin.from("project_activity").insert({
         project_id: ctx.project.id,
         actor_name: ctx.actor.name,

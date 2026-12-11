@@ -15,6 +15,7 @@ import type {
   PinCategory,
   PinCommentRecord,
   PinKind,
+  PinVisibility,
 } from "@/lib/domain/types";
 
 const ALLOWED_CATS = new Set<PinCategory>(["copy", "layout", "visual", "bug", "general"]);
@@ -34,6 +35,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
     const category: PinCategory = ALLOWED_CATS.has(body.category) ? body.category : "general";
     if (!frameId || typeof body.body !== "string" || !body.body.trim()) {
       return NextResponse.json({ error: "Frame dan isi komentar wajib diisi." }, { status: 400 });
+    }
+    const requestedVisibility: PinVisibility =
+      body.visibility === "internal_team" ? "internal_team" : "public";
+    if (requestedVisibility === "internal_team" && ctx.actor.role !== "owner") {
+      return NextResponse.json(
+        { error: "Hanya anggota tim internal yang dapat membuat catatan internal." },
+        { status: 403 }
+      );
     }
     const commentBody = cleanCommentBody(body.body);
     if (ctx.actor.role === "client" && ctx.actor.guestId) {
@@ -111,6 +120,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
       p_submitted_at: submittedAt,
       p_body: commentBody,
       ...(timestampMs !== null ? { p_timestamp_ms: timestampMs } : {}),
+      ...(requestedVisibility === "internal_team" ? { p_visibility: "internal_team" } : {}),
     });
 
     if (rpcErr) throw rpcErr;
@@ -126,7 +136,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
       comments: (commentRows ?? []) as PinCommentRecord[],
     };
 
-    if (isOwner) {
+    const isInternalPin =
+      requestedVisibility === "internal_team" ||
+      (pinRow as { visibility?: string } | null)?.visibility === "internal_team";
+
+    if (isOwner && !isInternalPin) {
       await admin.from("project_activity").insert({
         project_id: ctx.project.id,
         actor_name: ctx.actor.name,

@@ -158,3 +158,32 @@ export async function uploadVoiceAttachment(shareToken: string, blob: Blob): Pro
   if (error) throw new Error("Gagal mengunggah voice note. Coba lagi.");
   return path;
 }
+
+/**
+ * Requests a signed upload URL for a Track 2 manual payment proof screenshot and uploads
+ * directly to Supabase Storage. Returns the server-issued storage path.
+ */
+export async function uploadPaymentProofFile(
+  shareToken: string,
+  invoiceId: string,
+  file: File
+): Promise<string> {
+  const supabase = await loadBrowserSupabaseClient();
+  if (!supabase)
+    throw new Error("Supabase belum dikonfigurasi, upload bukti bayar tidak tersedia.");
+
+  const { path, token, mime } = await postJson<{
+    path: string;
+    token: string;
+    mime: string;
+  }>(`/api/review/${shareToken}/invoices/${invoiceId}/proof-upload-url`, {
+    type: file.type || "image/png",
+    size: file.size,
+  });
+
+  const { error } = await supabase.storage
+    .from("design-assets")
+    .uploadToSignedUrl(path, token, file, { contentType: mime });
+  if (error) throw new Error(`Gagal mengunggah bukti "${file.name}". Coba lagi.`);
+  return path;
+}

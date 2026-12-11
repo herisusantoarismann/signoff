@@ -66,6 +66,9 @@ export async function POST(
     if (!pin) {
       return NextResponse.json({ error: "Pin tidak ditemukan." }, { status: 404 });
     }
+    if (pin.visibility === "internal_team" && ctx.actor.role !== "owner") {
+      return NextResponse.json({ error: "Pin internal hanya untuk tim." }, { status: 403 });
+    }
     if (pin.submitted_at === null) {
       return NextResponse.json(
         { error: "Pin masih berstatus draft. Kirim feedback terlebih dahulu." },
@@ -142,28 +145,30 @@ export async function POST(
       };
     }
 
-    await admin.from("project_activity").insert({
-      project_id: ctx.project.id,
-      actor_name: ctx.actor.name,
-      action_type: "comment_added",
-      metadata: { pinNumber: pin.pin_number },
-    });
+    if (pin.visibility !== "internal_team") {
+      await admin.from("project_activity").insert({
+        project_id: ctx.project.id,
+        actor_name: ctx.actor.name,
+        action_type: "comment_added",
+        metadata: { pinNumber: pin.pin_number },
+      });
 
-    await broadcastReviewEvent(ctx.project.share_token, "comment_created", {
-      comment,
-    });
+      await broadcastReviewEvent(ctx.project.share_token, "comment_created", {
+        comment,
+      });
 
-    void enqueueOrDispatchNotification({
-      projectId: ctx.project.id,
-      recipientKind: ctx.actor.role === "owner" ? "client" : "owner",
-      eventType: "comment_added",
-      title: `Balasan baru di Pin #${pin.pin_number}`,
-      body: `${ctx.actor.name}: ${commentText.slice(0, 80)}`,
-      targetPath:
-        ctx.actor.role === "owner"
-          ? `/r/${ctx.project.share_token}?pin=${pinId}`
-          : `/projects/${ctx.project.id}?pin=${pinId}`,
-    }).catch(() => undefined);
+      void enqueueOrDispatchNotification({
+        projectId: ctx.project.id,
+        recipientKind: ctx.actor.role === "owner" ? "client" : "owner",
+        eventType: "comment_added",
+        title: `Balasan baru di Pin #${pin.pin_number}`,
+        body: `${ctx.actor.name}: ${commentText.slice(0, 80)}`,
+        targetPath:
+          ctx.actor.role === "owner"
+            ? `/r/${ctx.project.share_token}?pin=${pinId}`
+            : `/projects/${ctx.project.id}?pin=${pinId}`,
+      }).catch(() => undefined);
+    }
 
     return NextResponse.json({ comment: responseComment }, { status: 201 });
   } catch (err) {

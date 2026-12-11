@@ -87,6 +87,33 @@ export function describeActivity(
       const title = typeof m.title === "string" && m.title ? `: ${m.title}` : "";
       return `menolak biaya tambahan${title}`;
     }
+    case "team_member_added": {
+      const email = typeof m.email === "string" ? m.email : "anggota";
+      const role = typeof m.role === "string" ? ` (${m.role})` : "";
+      return `mengundang anggota tim ${email}${role}`;
+    }
+    case "team_member_removed": {
+      const email = typeof m.email === "string" ? m.email : "anggota";
+      return `mencabut akses tim ${email}`;
+    }
+    case "invoice_created": {
+      const amount = typeof m.amountIdr === "number" ? ` (${formatIdr(m.amountIdr)})` : "";
+      return `membuat tagihan pembayaran${amount}`;
+    }
+    case "payment_link_generated": {
+      const provider = typeof m.provider === "string" ? ` via ${m.provider}` : "";
+      return `membuat link pembayaran${provider}`;
+    }
+    case "payment_proof_submitted": {
+      const method = typeof m.method === "string" ? ` (${m.method})` : "";
+      return `mengunggah bukti pembayaran${method}`;
+    }
+    case "payment_confirmed": {
+      const amount = typeof m.amountIdr === "number" ? ` (${formatIdr(m.amountIdr)})` : "";
+      return `mengonfirmasi pembayaran lunas${amount}`;
+    }
+    case "payment_rejected":
+      return "meminta unggah ulang bukti pembayaran";
     case "share_token_rotated":
       return "membuat link review baru";
     case "project_archived":

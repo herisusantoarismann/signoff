@@ -3,6 +3,7 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { buildReviewBundle, getReviewActor } from "@/lib/security/actor";
 import { handleApiError } from "@/lib/supabase/http";
 import { normalizeLocale } from "@/lib/i18n";
+import { buildWhiteLabelBranding } from "@/lib/branding/white-label";
 import type { ProjectRecord } from "@/lib/domain/types";
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ token: string }> }) {
@@ -25,9 +26,19 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ token:
     if (!actor) {
       const { data: profile } = await admin
         .from("profiles")
-        .select("studio_name")
+        .select(
+          "studio_name, brand_logo_path, brand_accent_color, custom_domain, hide_signoff_badge"
+        )
         .eq("id", proj.owner_id)
         .maybeSingle();
+
+      const logoPath =
+        (profile as { brand_logo_path?: string | null } | null)?.brand_logo_path ?? null;
+      const signedLogoUrl = logoPath
+        ? ((await admin.storage.from("design-assets").createSignedUrl(logoPath, 3600)).data
+            ?.signedUrl ?? null)
+        : null;
+      const branding = buildWhiteLabelBranding(profile ?? null, signedLogoUrl);
 
       return NextResponse.json({
         joined: false,
@@ -38,6 +49,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ token:
           review_due_at: proj.review_due_at,
           archived_at: proj.archived_at,
           studio_name: profile?.studio_name ?? null,
+          ...(branding ? { branding } : {}),
           locale: normalizeLocale(proj.locale),
         },
       });

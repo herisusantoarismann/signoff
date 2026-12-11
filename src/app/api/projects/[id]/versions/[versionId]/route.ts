@@ -9,7 +9,7 @@ export async function PATCH(
 ) {
   try {
     const { id: projectId, versionId } = await context.params;
-    const check = await requireOwnerProject(projectId);
+    const check = await requireOwnerProject(projectId, "designer");
     if ("response" in check) return check.response;
 
     if (check.project.archived_at) {

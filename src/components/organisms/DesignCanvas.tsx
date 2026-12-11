@@ -29,6 +29,7 @@ import {
   type PinCategory,
   type PinKind,
   type PinRecord,
+  type PinVisibility,
 } from "@/lib/domain/types";
 import { getDictionary, type AppLocale } from "@/lib/i18n";
 
@@ -41,6 +42,7 @@ export interface PendingPinInput {
   wNorm?: number;
   hNorm?: number;
   timestampMs?: number | null;
+  visibility?: PinVisibility;
   category: PinCategory;
   body: string;
   clientMeta: ClientMetaSnapshot;
@@ -155,6 +157,7 @@ export function DesignCanvas({
   } | null>(null);
   const [composerCategory, setComposerCategory] = useState<PinCategory>("layout");
   const [composerBody, setComposerBody] = useState("");
+  const [composerInternalOnly, setComposerInternalOnly] = useState(false);
   const [submittingPin, setSubmittingPin] = useState(false);
 
   const effectiveTool: CanvasTool = spaceHeld ? "pan" : locked && tool !== "pan" ? "pan" : tool;
@@ -346,12 +349,16 @@ export function DesignCanvas({
         wNorm: composer.wNorm,
         hNorm: composer.hNorm,
         ...(typeof composer.timestampMs === "number" ? { timestampMs: composer.timestampMs } : {}),
+        ...(actorRole === "owner" && composerInternalOnly
+          ? { visibility: "internal_team" as const }
+          : {}),
         category: composerCategory,
         body: composerBody.trim(),
         clientMeta: captureClientMeta(),
       });
       setComposer(null);
       setComposerBody("");
+      setComposerInternalOnly(false);
     } catch {
       // The page already said why; keep the composer and its text so nothing typed is lost.
     } finally {
@@ -404,6 +411,17 @@ export function DesignCanvas({
           placeholder="Tulis revisi spesifik di titik ini..."
           className="w-full rounded border border-[#C9C9C0] p-2 text-base text-[#141414] focus:border-[#141414] focus:outline-none sm:text-sm"
         />
+        {actorRole === "owner" && (
+          <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] font-medium text-violet-900">
+            <input
+              type="checkbox"
+              checked={composerInternalOnly}
+              onChange={(e) => setComposerInternalOnly(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-[#C9C9C0]"
+            />
+            <span>Catatan internal tim (tersembunyi dari klien)</span>
+          </label>
+        )}
         <div className="mt-2 flex justify-end gap-2">
           <button
             type="button"
@@ -522,7 +540,7 @@ export function DesignCanvas({
               />
             )}
 
-            {/* Ghost v1 Pins ("Intip Pin v1" + Phase 2.4 Client Fix Confirmation) */}
+            {/* Ghost v1 Pins ("Intip Pin v1" & Client Fix Confirmation) */}
             {imgStatus === "ready" &&
               peekPreviousPins &&
               ghostPins.map((gp) => {

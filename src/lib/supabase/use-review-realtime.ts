@@ -19,6 +19,7 @@ export const REVIEW_SIGNAL_EVENTS = [
   "frames_updated",
   "project_archived",
   "change_order_updated",
+  "invoice_updated",
 ] as const;
 
 /** A signal that local state may be stale. `resync` = reconnect, back online, or tab visible again. */

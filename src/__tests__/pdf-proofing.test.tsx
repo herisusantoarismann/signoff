@@ -29,7 +29,7 @@ import { VersionUploadModal } from "@/components/molecules/VersionUploadModal";
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
-describe("Phase 3.1 Multi-Page PDF Proofing", () => {
+describe("Multi-Page PDF Proofing", () => {
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   const origToBlob = HTMLCanvasElement.prototype.toBlob;
   const origCreateUrl = URL.createObjectURL;

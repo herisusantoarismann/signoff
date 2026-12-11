@@ -22,7 +22,7 @@ This folder documents the core architectural decisions in **SignOff**: the const
 
 ## When to Author a New ADR
 
-Add a new `NNNN-short-slug.md` file before changing any invariant in [AGENTS.md](../../AGENTS.md), replacing auth/storage/realtime strategies, introducing new tables in `supabase/migrations/`, or starting a major post-MVP capability ([FUTURE_ROADMAP.md](../FUTURE_ROADMAP.md)). Standard structure:
+Add a new `NNNN-short-slug.md` file before changing any invariant in [AGENTS.md](../../AGENTS.md), replacing auth/storage/realtime strategies, introducing new tables in `supabase/migrations/`, or starting a major architectural capability. Standard structure:
 
 - **Status** (`Proposed` | `Accepted` | `Superseded by NNNN`)
 - **Context** (product constraints, free-tier limits, or security threats)

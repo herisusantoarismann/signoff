@@ -20,7 +20,9 @@ import {
   type PinRecord,
   type PinScopeStatus,
   type PinStatus,
+  type PinVisibility,
   type ProjectActivityRecord,
+  type TeamRole,
 } from "@/lib/domain/types";
 import { describeActivity } from "@/lib/utils/activity";
 
@@ -30,6 +32,7 @@ interface ThreadSidebarProps {
   versionNotes: string;
   versionLabel: string;
   actorRole: ActorRole;
+  actorTeamRole?: TeamRole;
   actorGuestId?: string;
   locked: boolean;
   selectedPinId: string | null;
@@ -71,6 +74,7 @@ export function ThreadSidebar({
   versionNotes,
   versionLabel,
   actorRole,
+  actorTeamRole,
   actorGuestId,
   locked,
   selectedPinId,
@@ -95,11 +99,14 @@ export function ThreadSidebar({
   const [tab, setTab] = useState<"pins" | "activity">("pins");
   const [statusFilter, setStatusFilter] = useState<"all" | PinStatus>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | PinCategory>("all");
+  const [visibilityFilter, setVisibilityFilter] = useState<"all" | PinVisibility>("all");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [voiceDrafts, setVoiceDrafts] = useState<Record<string, RecordedVoiceNote | null>>({});
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState("");
   const [activityLimit, setActivityLimit] = useState(15);
+
+  const canManagePins = actorRole === "owner" && actorTeamRole !== "reviewer";
 
   function clearVoiceDraft(pinId: string) {
     const existing = voiceDrafts[pinId];
@@ -112,6 +119,9 @@ export function ThreadSidebar({
   const filteredPins = pins.filter((p) => {
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
     if (categoryFilter !== "all" && p.category !== categoryFilter) return false;
+    if (actorRole === "owner" && visibilityFilter !== "all" && p.visibility !== visibilityFilter) {
+      return false;
+    }
     return true;
   });
 
@@ -262,6 +272,18 @@ export function ThreadSidebar({
                   </option>
                 ))}
               </select>
+              {actorRole === "owner" && (
+                <select
+                  aria-label="Filter visibilitas"
+                  value={visibilityFilter}
+                  onChange={(e) => setVisibilityFilter(e.target.value as "all" | PinVisibility)}
+                  className="rounded border border-[#C9C9C0] bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="all">Semua</option>
+                  <option value="public">Publik</option>
+                  <option value="internal_team">Internal Tim</option>
+                </select>
+              )}
             </div>
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -327,6 +349,11 @@ export function ThreadSidebar({
                             {PIN_CATEGORY_LABELS[pin.category]}
                           </span>
                           <ScopeBadge scopeStatus={pin.scope_status} />
+                          {pin.visibility === "internal_team" && (
+                            <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
+                              Internal Tim
+                            </span>
+                          )}
                           {pin.client_verified_at && (
                             <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
                               ✓ Sudah OK
@@ -514,7 +541,7 @@ export function ThreadSidebar({
                           )}
 
                           <div className="flex flex-wrap gap-1.5">
-                            {actorRole === "owner" && !locked && (
+                            {canManagePins && !locked && (
                               <>
                                 <button
                                   type="button"

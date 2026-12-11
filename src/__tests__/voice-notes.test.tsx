@@ -7,7 +7,7 @@ import { sniffAudioMime, normalizeAudioMime, audioPath } from "@/lib/upload/desi
 import { createInitialDemoBundle, demoAddReply } from "@/lib/demo/demo-store";
 import type { PinRecord } from "@/lib/domain/types";
 
-describe("Phase 3.6 Voice-Note Comments", () => {
+describe("Voice-Note Comments", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

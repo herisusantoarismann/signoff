@@ -1,5 +1,5 @@
 /**
- * Browser-only zero-server-cost visual pixel diff helper (Phase 2.6).
+ * Browser-only zero-server-cost visual pixel diff helper.
  */
 
 export const MAX_DIFF_ASPECT_DELTA = 0.05;

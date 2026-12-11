@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.projects (
   client_name text,
   share_token text UNIQUE NOT NULL,
   passcode_hash text,
-  contract_config jsonb, -- Phase 2 Hook: { contractAmountIdr, includedRevisionRounds, extraRoundPriceIdr }
+  contract_config jsonb, -- Revision & fee terms: { contractAmountIdr, includedRevisionRounds, extraRoundPriceIdr }
   review_due_at timestamptz,
   owner_last_viewed_at timestamptz,
   archived_at timestamptz,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.design_versions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
   version_number int NOT NULL CHECK (version_number >= 1),
-  round_number int NOT NULL DEFAULT 0, -- Phase 2 Hook
+  round_number int NOT NULL DEFAULT 0, -- Revision round tracking
   label text NOT NULL,
   notes text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'in_review'
@@ -58,11 +58,11 @@ CREATE TABLE IF NOT EXISTS public.design_frames (
   version_id uuid NOT NULL REFERENCES public.design_versions(id) ON DELETE CASCADE,
   project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
   title text NOT NULL CHECK (length(trim(title)) >= 1),
-  media_type text NOT NULL DEFAULT 'image' CHECK (media_type IN ('image', 'pdf_page', 'video')), -- Phase 3 Hook
+  media_type text NOT NULL DEFAULT 'image' CHECK (media_type IN ('image', 'pdf_page', 'video')), -- Frame media type
   image_path text NOT NULL,
   width_px int NOT NULL CHECK (width_px > 0),
   height_px int NOT NULL CHECK (height_px > 0),
-  frame_meta jsonb, -- Phase 3 Hook
+  frame_meta jsonb, -- Format metadata (PDF page, telemetry, thumbnail)
   sort_order int NOT NULL DEFAULT 0
 );
 
@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS public.pins (
   w_norm double precision CHECK (w_norm IS NULL OR (w_norm >= 0 AND w_norm <= 1)),
   h_norm double precision CHECK (h_norm IS NULL OR (h_norm >= 0 AND h_norm <= 1)),
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
-  scope_status text NOT NULL DEFAULT 'in_scope' CHECK (scope_status IN ('in_scope', 'out_of_scope')), -- Phase 2 Hook
-  visibility text NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'internal_team')), -- Phase 4 Hook
+  scope_status text NOT NULL DEFAULT 'in_scope' CHECK (scope_status IN ('in_scope', 'out_of_scope')), -- Scope classification
+  visibility text NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'internal_team')), -- Pin audience visibility
   client_meta jsonb,
   author_name text NOT NULL,
   author_role text NOT NULL CHECK (author_role IN ('owner', 'client')),

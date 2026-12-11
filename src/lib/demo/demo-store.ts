@@ -461,7 +461,10 @@ export function demoCreatePin(
     category: input.category,
     status: "open",
     scope_status: "in_scope",
-    visibility: "public",
+    visibility:
+      bundle.actor.role === "owner" && input.visibility === "internal_team"
+        ? "internal_team"
+        : "public",
     client_meta: input.clientMeta,
     author_name: bundle.actor.name,
     author_role: bundle.actor.role,

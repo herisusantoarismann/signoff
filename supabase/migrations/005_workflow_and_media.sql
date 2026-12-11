@@ -1,4 +1,4 @@
--- SignOff Phase 3: Multi-Page PDF, Concept Vote Mode, Chrome Extension, Push/Email Notifications,
+-- SignOff Workflow & Multi-Format Media: PDF Proofing, Concept Vote Mode, Chrome Extension, Push/Email Notifications,
 -- Video Timecode Pinning, Voice-Note Comments & Developer Task Integrations.
 -- Preserves Invariant 2 (no anon/public writes; owner RLS policies are strictly FOR SELECT TO authenticated).
 
@@ -221,7 +221,7 @@ CREATE POLICY "owner_integrations_owner_select" ON public.owner_integrations
   FOR SELECT TO authenticated
   USING (owner_id = auth.uid());
 
--- Expand project_activity CHECK constraint for Phase 3 events
+-- Expand project_activity CHECK constraint for workflow and media events
 ALTER TABLE public.project_activity
   DROP CONSTRAINT IF EXISTS project_activity_action_type_check;
 
@@ -254,7 +254,7 @@ ALTER TABLE public.project_activity
     )
   );
 
--- Expand design-assets Storage bucket MIME types for Phase 3.5 (Video) & 3.6 (Voice Notes)
+-- Expand design-assets Storage bucket MIME types for Video & Voice Notes
 UPDATE storage.buckets
 SET allowed_mime_types = ARRAY[
   'image/png',

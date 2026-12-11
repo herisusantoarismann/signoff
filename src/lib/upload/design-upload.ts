@@ -38,6 +38,10 @@ export function audioPath(projectId: string, commentId: string, ext: string): st
   return `projects/${projectId}/audio/${commentId}.${ext}`;
 }
 
+export function paymentProofPath(projectId: string, invoiceId: string, ext: string): string {
+  return `projects/${projectId}/payments/${invoiceId}.${ext}`;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: unknown): value is string {
