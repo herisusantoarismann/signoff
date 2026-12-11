@@ -7,7 +7,7 @@ import {
   detectPushPlatformHint,
 } from "@/components/molecules/NotificationOptInBar";
 
-describe("Phase 3.4 NotificationOptInBar UI", () => {
+describe("NotificationOptInBar UI", () => {
   const origUa = navigator.userAgent;
 
   afterEach(() => {

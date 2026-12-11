@@ -74,7 +74,7 @@ beforeEach(() => {
   h.broadcast.mockReset();
 });
 
-describe("Phase 2.3–2.7 API routes (votes, verify-fix, analytics, locale & approver)", () => {
+describe("Collaboration, Analytics, Fix Verification & Locale API", () => {
   it("POST /api/review/[token]/pins/[pinId]/vote toggles upvote count and broadcasts", async () => {
     h.fake.setHandler(
       routeDb({

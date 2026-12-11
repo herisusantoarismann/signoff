@@ -42,7 +42,7 @@ function baseHandlers() {
   };
 }
 
-describe("Phase 2.3–2.7 UI integration (Kanban, Upvote, Approver, PDF, Ghost Fix, Diff, Analytics)", () => {
+describe("Workspace Collaboration UI (Kanban, Upvote, Approver, PDF, Ghost Fix, Diff, Analytics)", () => {
   beforeEach(() => {
     navMocks.replace.mockReset();
     navMocks.push.mockReset();

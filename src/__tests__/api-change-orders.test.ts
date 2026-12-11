@@ -74,7 +74,7 @@ beforeEach(() => {
   h.broadcast.mockReset();
 });
 
-describe("Phase 2.2 API: scope tagging & Change Orders", () => {
+describe("Change Orders & Scope Tagging API", () => {
   it("PATCH pin scope_status: owner marks out_of_scope, logs activity & broadcasts; client gets 403", async () => {
     const pinRow = {
       id: UUID_PIN,

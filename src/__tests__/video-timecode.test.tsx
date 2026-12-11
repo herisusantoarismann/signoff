@@ -7,7 +7,7 @@ import { DesignCanvas } from "@/components/organisms/DesignCanvas";
 import { ThreadSidebar } from "@/components/organisms/ThreadSidebar";
 import type { DesignFrameRecord, PinRecord } from "@/lib/domain/types";
 
-describe("Phase 3.5 HTML5 Video Timecode Pinning", () => {
+describe("HTML5 Video Timecode Pinning", () => {
   it("formats timecodes accurately and sniffs MP4/WebM magic bytes", () => {
     expect(formatTimecode(0)).toBe("0:00");
     expect(formatTimecode(14500)).toBe("0:14");

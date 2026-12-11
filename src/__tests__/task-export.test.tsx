@@ -100,7 +100,7 @@ const PINS: PinRecord[] = [
   },
 ];
 
-describe("Phase 3.7 Export to Developer Task Tools", () => {
+describe("Export to Developer Task Tools", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

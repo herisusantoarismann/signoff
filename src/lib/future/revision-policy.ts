@@ -25,7 +25,7 @@ export interface RevisionPolicyContext {
 
 /**
  * Centralized guard for creating new pins or submitting draft feedback.
- * Enforces archived-project, approved-version locks, and Phase 2.1 revision round quotas.
+ * Enforces archived-project, approved-version locks, and revision round quotas.
  */
 export function assertCanCreatePin(ctx: RevisionPolicyContext): void {
   assertCanMutateReview(ctx);
