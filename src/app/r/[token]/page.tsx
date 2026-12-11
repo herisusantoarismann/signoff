@@ -25,6 +25,7 @@ import type {
   PinRecord,
   PinStatus,
   ReviewBundle,
+  WhiteLabelBranding,
 } from "@/lib/domain/types";
 
 interface GateProjectInfo {
@@ -34,6 +35,7 @@ interface GateProjectInfo {
   review_due_at: string | null;
   archived_at: string | null;
   studio_name: string | null;
+  branding?: WhiteLabelBranding;
   locale?: AppLocale;
 }
 
@@ -629,11 +631,24 @@ function ClientReviewInner() {
   if (gateProject && !bundle) {
     const mins = Math.floor(rateLimitSeconds / 60);
     const secs = rateLimitSeconds % 60;
+    const gateBranding = gateProject.branding;
+    const accentHex = gateBranding?.brandAccentColor || undefined;
 
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F3EF] px-4 py-8 text-[#141414]">
-        <div className="w-full max-w-md rounded-xl border border-[#C9C9C0] bg-white p-6 shadow-md sm:p-7">
-          <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-6" />
+        <div
+          className="w-full max-w-md rounded-xl border border-[#C9C9C0] bg-white p-6 shadow-md sm:p-7"
+          style={accentHex ? { borderTop: `4px solid ${accentHex}` } : undefined}
+        >
+          {gateBranding?.brandLogoUrl ? (
+            <img
+              src={gateBranding.brandLogoUrl}
+              alt={gateProject.studio_name || gateProject.title}
+              className="h-8 max-w-[180px] object-contain"
+            />
+          ) : !gateBranding?.hideSignoffBadge ? (
+            <img src="/brand/signoff-lockup-light.svg" alt="SignOff" className="h-6" />
+          ) : null}
 
           <p className="mt-5 text-xs font-semibold tracking-wider text-[#52524E] uppercase">
             {gateProject.studio_name
@@ -709,6 +724,7 @@ function ClientReviewInner() {
             <button
               type="submit"
               disabled={joining || rateLimitSeconds > 0}
+              style={accentHex ? { backgroundColor: accentHex } : undefined}
               className="flex min-h-[44px] w-full items-center justify-center rounded bg-[#141414] px-4 text-sm font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
             >
               {joining ? "Membuka ruang review..." : "Buka Ruang Review"}
@@ -820,6 +836,9 @@ function ClientReviewInner() {
         onVerifyPinFix={handleVerifyPinFix}
         onRespondChangeOrder={handleRespondChangeOrder}
         onApproveVersion={handleApproveVersion}
+        onRefreshBundle={async () => {
+          await refreshBundle();
+        }}
         topSlot={clientUtilityBar}
         initialFrameId={initialFrameId}
         initialPinId={initialPinId}

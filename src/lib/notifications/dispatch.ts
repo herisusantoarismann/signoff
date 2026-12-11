@@ -8,7 +8,10 @@ const INSTANT_EVENT_TYPES = new Set([
   "version_approved",
   "change_order_proposed",
   "change_order_accepted",
+  "invoice_created",
   "payment_proof_submitted",
+  "payment_confirmed",
+  "payment_rejected",
   "feedback_submitted",
 ]);
 

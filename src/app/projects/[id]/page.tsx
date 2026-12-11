@@ -210,6 +210,7 @@ function OwnerWorkspaceInner() {
             wNorm: input.wNorm,
             hNorm: input.hNorm,
             ...(typeof input.timestampMs === "number" ? { timestampMs: input.timestampMs } : {}),
+            ...(input.visibility === "internal_team" ? { visibility: "internal_team" } : {}),
             category: input.category,
             body: input.body,
           }),
@@ -944,6 +945,9 @@ function OwnerWorkspaceInner() {
         onSwitchVersionStatus={handleSwitchVersionStatus}
         onRenameFrame={handleRenameFrame}
         onReorderFrames={handleReorderFrames}
+        onRefreshBundle={async () => {
+          await refreshBundle();
+        }}
         topSlot={ownerUtilityBar}
         initialFrameId={initialFrameId}
         initialPinId={initialPinId}

@@ -10,6 +10,9 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { useFocusTrap } from "@/lib/a11y/use-focus-trap";
 import { ExtensionTokenCard } from "@/components/molecules/ExtensionTokenCard";
 import { IntegrationsCard } from "@/components/molecules/IntegrationsCard";
+import { PaymentConfigsCard } from "@/components/molecules/PaymentConfigsCard";
+import { TeamMembersCard } from "@/components/molecules/TeamMembersCard";
+import { WhiteLabelBrandingCard } from "@/components/molecules/WhiteLabelBrandingCard";
 
 const NETWORK_ERROR = "Koneksi gagal. Coba lagi.";
 
@@ -231,6 +234,12 @@ export default function SettingsPage() {
             Keluar dari semua perangkat
           </button>
         </div>
+
+        <WhiteLabelBrandingCard />
+
+        <TeamMembersCard />
+
+        <PaymentConfigsCard />
 
         <ExtensionTokenCard />
 

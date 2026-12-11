@@ -13,7 +13,8 @@ export type ReviewBroadcastEvent =
   | "version_updated"
   | "frames_updated"
   | "project_archived"
-  | "change_order_updated";
+  | "change_order_updated"
+  | "invoice_updated";
 
 /**
  * Sends a sanitized Realtime Broadcast to `review:${shareToken}` after DB commit.

@@ -15,6 +15,7 @@ import {
   ListTodo,
   MessageSquare,
   MoreHorizontal,
+  Receipt,
   Share2,
   Upload,
 } from "lucide-react";
@@ -54,6 +55,10 @@ const CopyWaSummaryModal = dynamic(
 );
 const ExportTasksModal = dynamic(
   () => import("@/components/molecules/ExportTasksModal").then((m) => m.ExportTasksModal),
+  { ssr: false }
+);
+const PaymentPanelModal = dynamic(
+  () => import("@/components/molecules/PaymentPanelModal").then((m) => m.PaymentPanelModal),
   { ssr: false }
 );
 const ShortcutHelpModal = dynamic(
@@ -132,6 +137,7 @@ interface ReviewWorkspaceProps {
   ) => Promise<void>;
   onRenameFrame?: (versionId: string, frameId: string, title: string) => Promise<void>;
   onReorderFrames?: (versionId: string, orderedFrameIds: string[]) => Promise<void>;
+  onRefreshBundle?: () => Promise<void>;
   topSlot?: React.ReactNode;
   initialFrameId?: string | null;
   initialPinId?: string | null;
@@ -165,12 +171,15 @@ export function ReviewWorkspace({
   onSwitchVersionStatus,
   onRenameFrame,
   onReorderFrames,
+  onRefreshBundle,
   topSlot,
   initialFrameId,
   initialPinId,
 }: ReviewWorkspaceProps) {
   const { showToast } = useToast();
   const isOwner = bundle.actor.role === "owner";
+  const canEditDesign = isOwner && bundle.actor.teamRole !== "reviewer";
+  const isPrimaryOwner = isOwner && (!bundle.actor.teamRole || bundle.actor.teamRole === "owner");
 
   const sortedVersions = useMemo(
     () => [...bundle.versions].sort((a, b) => a.version_number - b.version_number),
@@ -207,6 +216,7 @@ export function ReviewWorkspace({
   const [showCompare, setShowCompare] = useState(false);
   const [showWaModal, setShowWaModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showCertificateModal, setShowCertificateModal] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [showRecordAccModal, setShowRecordAccModal] = useState(false);
@@ -232,15 +242,20 @@ export function ReviewWorkspace({
     ? bundle.pins.filter((p) => p.frame_id === previousMatchingFrame.id && p.submitted_at !== null)
     : [];
 
+  const visibleAllPins = useMemo(
+    () => (isOwner ? bundle.pins : bundle.pins.filter((p) => p.visibility !== "internal_team")),
+    [bundle.pins, isOwner]
+  );
+
   const framePins = useMemo(
-    () => bundle.pins.filter((p) => p.frame_id === activeFrame?.id),
-    [bundle.pins, activeFrame?.id]
+    () => visibleAllPins.filter((p) => p.frame_id === activeFrame?.id),
+    [visibleAllPins, activeFrame?.id]
   );
 
   const versionFrameIds = useMemo(() => new Set(versionFrames.map((f) => f.id)), [versionFrames]);
   const versionPins = useMemo(
-    () => bundle.pins.filter((p) => versionFrameIds.has(p.frame_id)),
-    [bundle.pins, versionFrameIds]
+    () => visibleAllPins.filter((p) => versionFrameIds.has(p.frame_id)),
+    [visibleAllPins, versionFrameIds]
   );
   const selectedPin = useMemo(
     () => versionPins.find((p) => p.id === selectedPinId) ?? null,
@@ -365,7 +380,17 @@ export function ReviewWorkspace({
           },
         ]
       : []),
-    ...(isOwner && onOpenShareModal
+    ...(mode !== "demo" && (isPrimaryOwner || (bundle.paymentInvoices?.length ?? 0) > 0)
+      ? [
+          {
+            key: "payment",
+            label: "Pembayaran",
+            icon: <Receipt className="h-3.5 w-3.5" />,
+            onClick: () => setShowPaymentModal(true),
+          },
+        ]
+      : []),
+    ...(isPrimaryOwner && onOpenShareModal
       ? [
           {
             key: "share",
@@ -395,7 +420,9 @@ export function ReviewWorkspace({
   function reviewUrlFor(shareToken: string): string {
     if (typeof window === "undefined") return "";
     const { origin, pathname } = window.location;
-    return pathname.startsWith("/demo") ? `${origin}/demo` : `${origin}/r/${shareToken}`;
+    if (pathname.startsWith("/demo")) return `${origin}/demo`;
+    const customDomain = bundle.project.branding?.customDomain;
+    return customDomain ? `https://${customDomain}/r/${shareToken}` : `${origin}/r/${shareToken}`;
   }
 
   async function handleCopyPinLink(pin: PinRecord) {
@@ -440,7 +467,14 @@ export function ReviewWorkspace({
       <ConnectionBanner state={connectionState} />
 
       {/* Top Bar */}
-      <header className="border-b border-slate-800 bg-[#111827] px-3 py-2 sm:px-4 sm:py-2.5">
+      <header
+        className="border-b border-slate-800 bg-[#111827] px-3 py-2 sm:px-4 sm:py-2.5"
+        style={
+          bundle.project.branding?.brandAccentColor
+            ? { borderTop: `3px solid ${bundle.project.branding.brandAccentColor}` }
+            : undefined
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
             <Link
@@ -449,7 +483,15 @@ export function ReviewWorkspace({
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded p-1 hover:bg-slate-800 sm:min-h-[36px] sm:min-w-0"
             >
               {mode === "owner" && <ArrowLeft className="h-4 w-4 text-slate-300" />}
-              <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-5 w-5" />
+              {bundle.project.branding?.brandLogoUrl ? (
+                <img
+                  src={bundle.project.branding.brandLogoUrl}
+                  alt={bundle.project.studio_name || "Studio"}
+                  className="h-5 max-w-[120px] object-contain"
+                />
+              ) : (
+                <img src="/brand/signoff-mark-inverse.svg" alt="SignOff" className="h-5 w-5" />
+              )}
             </Link>
 
             <strong className="max-w-[140px] truncate text-sm font-bold sm:max-w-[220px] lg:max-w-xs">
@@ -581,7 +623,7 @@ export function ReviewWorkspace({
 
             {isOwner ? (
               <>
-                {onOpenUploadModal && !isArchived && (
+                {canEditDesign && onOpenUploadModal && !isArchived && (
                   <button
                     type="button"
                     onClick={onOpenUploadModal}
@@ -1053,6 +1095,7 @@ export function ReviewWorkspace({
           versionNotes={activeVersion?.notes || ""}
           versionLabel={activeVersion?.label || "v1"}
           actorRole={bundle.actor.role}
+          actorTeamRole={bundle.actor.teamRole}
           actorGuestId={bundle.actor.guestId}
           locked={locked}
           selectedPinId={selectedPinId}
@@ -1159,6 +1202,21 @@ export function ReviewWorkspace({
           pins={versionPins}
           selectedPin={selectedPin}
           onClose={() => setShowExportModal(false)}
+          onNotified={(message, tone) => showToast({ message, tone })}
+        />
+      )}
+
+      {showPaymentModal && (
+        <PaymentPanelModal
+          open={showPaymentModal}
+          projectId={bundle.project.id}
+          shareToken={bundle.project.share_token}
+          mode={mode}
+          defaultAmountIdr={quotaSummary.contractAmountIdr ?? undefined}
+          paymentOptions={bundle.paymentOptions ?? []}
+          invoices={bundle.paymentInvoices ?? []}
+          onClose={() => setShowPaymentModal(false)}
+          onChanged={onRefreshBundle}
           onNotified={(message, tone) => showToast({ message, tone })}
         />
       )}
